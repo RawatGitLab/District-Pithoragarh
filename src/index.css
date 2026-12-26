@@ -2,18 +2,293 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-.dark .leaflet-bar a {
-  background-color: #0f172a !important;
-  color: #e2e8f0 !important;
-  border-bottom-color: #1e293b !important;
+:root {
+  --gis-chrome: #dbd8d1;
+  --gis-chrome-light: #e7e4dc;
+  --gis-chrome-dark: #c9c5bc;
+  --gis-highlight: #ffffff;
+  --gis-shadow: #9b978e;
+  --gis-shadow-dark: #6b675f;
+  --gis-border: #8c8880;
+  --gis-well: #ffffff;
+  --gis-well-alt: #f5f4f0;
+  --gis-ink: #1a1a1a;
+  --gis-ink-muted: #55524c;
+  --gis-title-start: #1c4e8a;
+  --gis-title-mid: #3a6ea5;
+  --gis-title-end: #5f90c2;
+  --gis-title-ink: #ffffff;
+  --gis-accent: #1d4ed8;
+  --gis-accent-soft: #dce8fa;
+  --gis-accent-ink: #ffffff;
+  --gis-link: #1c4e8a;
+  --gis-grid: #d4d1c9;
+  --gis-status-ok: #15803d;
+  --gis-status-warn: #b45309;
+  --gis-status-err: #b91c1c;
+  --gis-row-hover: #eef3fb;
+  --gis-menu-hover: #1c4e8a;
+  --gis-menu-hover-ink: #ffffff;
 }
 
-.dark .leaflet-bar a:hover {
-  background-color: #1e293b !important;
-  color: #ffffff !important;
+.dark {
+  --gis-chrome: #252930;
+  --gis-chrome-light: #2f343d;
+  --gis-chrome-dark: #1d2026;
+  --gis-highlight: #444b57;
+  --gis-shadow: #14171c;
+  --gis-shadow-dark: #0b0d10;
+  --gis-border: #3a404b;
+  --gis-well: #171a1f;
+  --gis-well-alt: #1f232a;
+  --gis-ink: #e6ebf2;
+  --gis-ink-muted: #98a2b3;
+  --gis-title-start: #0f294a;
+  --gis-title-mid: #1d4373;
+  --gis-title-end: #2b5a91;
+  --gis-title-ink: #f8fafc;
+  --gis-accent: #3b82f6;
+  --gis-accent-soft: #1e3250;
+  --gis-accent-ink: #ffffff;
+  --gis-link: #7db1f0;
+  --gis-grid: #2e343e;
+  --gis-status-ok: #22c55e;
+  --gis-status-warn: #f59e0b;
+  --gis-status-err: #ef4444;
+  --gis-row-hover: #212a38;
+  --gis-menu-hover: #2563eb;
+  --gis-menu-hover-ink: #ffffff;
 }
 
-.dark .leaflet-bar {
-  border-color: #1e293b !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4) !important;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Tahoma", "Segoe UI", "Geneva", Arial, sans-serif;
+    background-color: var(--gis-chrome);
+    color: var(--gis-ink);
+  }
+}
+
+.gis-titlebar {
+  background: linear-gradient(90deg, var(--gis-title-start) 0%, var(--gis-title-mid) 55%, var(--gis-title-end) 100%);
+  color: var(--gis-title-ink);
+}
+
+.gis-panel {
+  background-color: var(--gis-chrome);
+  border: 1px solid var(--gis-border);
+  box-shadow: inset 1px 1px 0 var(--gis-highlight), inset -1px -1px 0 var(--gis-shadow);
+}
+
+.gis-raised {
+  background-color: var(--gis-chrome-light);
+  border-top: 1px solid var(--gis-highlight);
+  border-left: 1px solid var(--gis-highlight);
+  border-right: 1px solid var(--gis-shadow-dark);
+  border-bottom: 1px solid var(--gis-shadow-dark);
+  box-shadow: inset -1px -1px 0 var(--gis-shadow);
+}
+
+.gis-sunken {
+  background-color: var(--gis-well);
+  border-top: 1px solid var(--gis-shadow-dark);
+  border-left: 1px solid var(--gis-shadow-dark);
+  border-right: 1px solid var(--gis-highlight);
+  border-bottom: 1px solid var(--gis-highlight);
+  box-shadow: inset 1px 1px 0 var(--gis-shadow);
+}
+
+.gis-btn {
+  background: linear-gradient(180deg, var(--gis-chrome-light) 0%, var(--gis-chrome) 100%);
+  color: var(--gis-ink);
+  border-top: 1px solid var(--gis-highlight);
+  border-left: 1px solid var(--gis-highlight);
+  border-right: 1px solid var(--gis-shadow-dark);
+  border-bottom: 1px solid var(--gis-shadow-dark);
+  box-shadow: inset -1px -1px 0 var(--gis-shadow);
+  border-radius: 2px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms ease;
+}
+
+.gis-btn:hover:not(:disabled) {
+  background: var(--gis-chrome-light);
+  border-top-color: var(--gis-highlight);
+  border-left-color: var(--gis-highlight);
+  border-right-color: var(--gis-title-mid);
+  border-bottom-color: var(--gis-title-mid);
+}
+
+.gis-btn:active:not(:disabled),
+.gis-btn-active {
+  background: var(--gis-chrome-dark);
+  border-top: 1px solid var(--gis-shadow-dark);
+  border-left: 1px solid var(--gis-shadow-dark);
+  border-right: 1px solid var(--gis-highlight);
+  border-bottom: 1px solid var(--gis-highlight);
+  box-shadow: inset 1px 1px 0 var(--gis-shadow);
+}
+
+.gis-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gis-divider-h {
+  border-top: 1px solid var(--gis-shadow);
+  border-bottom: 1px solid var(--gis-highlight);
+}
+
+.gis-divider-v {
+  border-left: 1px solid var(--gis-shadow);
+  border-right: 1px solid var(--gis-highlight);
+}
+
+.gis-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  background-color: var(--gis-well);
+  border-top: 1px solid var(--gis-shadow-dark);
+  border-left: 1px solid var(--gis-shadow-dark);
+  border-right: 1px solid var(--gis-highlight);
+  border-bottom: 1px solid var(--gis-highlight);
+  border-radius: 1px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gis-checkbox:checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid var(--gis-ink);
+  border-bottom: 2px solid var(--gis-ink);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+  display: block;
+}
+
+/* Classic desktop scrollbar */
+.gis-scroll::-webkit-scrollbar {
+  width: 13px;
+  height: 13px;
+}
+
+.gis-scroll::-webkit-scrollbar-track {
+  background: var(--gis-chrome-light);
+  border-left: 1px solid var(--gis-shadow);
+  border-top: 1px solid var(--gis-shadow);
+}
+
+.gis-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--gis-chrome);
+  border-top: 1px solid var(--gis-highlight);
+  border-left: 1px solid var(--gis-highlight);
+  border-right: 1px solid var(--gis-shadow-dark);
+  border-bottom: 1px solid var(--gis-shadow-dark);
+}
+
+.gis-scroll::-webkit-scrollbar-corner {
+  background: var(--gis-chrome);
+}
+
+/* Leaflet refinements */
+.leaflet-container {
+  font-family: "Tahoma", "Segoe UI", Arial, sans-serif !important;
+  background: #dce8da;
+}
+
+.dark .leaflet-container {
+  background: #141a21;
+}
+
+.leaflet-tile-pane {
+  z-index: 200 !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  isolation: isolate;
+}
+
+.leaflet-container img.leaflet-tile {
+  mix-blend-mode: normal !important;
+}
+
+.leaflet-overlay-pane {
+  z-index: 400 !important;
+  background: transparent !important;
+}
+
+.leaflet-overlay-pane > canvas {
+  background: transparent !important;
+  pointer-events: none !important;
+}
+
+.leaflet-measurePane-pane {
+  z-index: 650 !important;
+  pointer-events: none !important;
+  background: transparent !important;
+}
+
+.leaflet-measurePane-pane svg {
+  max-width: none !important;
+  max-height: none !important;
+  background: transparent !important;
+  pointer-events: none !important;
+}
+
+.leaflet-tooltip {
+  border-radius: 1px !important;
+  background: var(--gis-well) !important;
+  color: var(--gis-ink) !important;
+  border: 1px solid var(--gis-shadow-dark) !important;
+  box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.25) !important;
+  padding: 2px 6px !important;
+}
+
+.leaflet-control-scale-line {
+  background: rgba(255, 255, 255, 0.85) !important;
+  border: 1px solid #222 !important;
+  border-top: none !important;
+  color: #111 !important;
+  font-size: 9px !important;
+  font-weight: 700 !important;
+  padding: 0 3px !important;
+  line-height: 1.2 !important;
+  text-shadow: none !important;
+  font-family: "Courier New", Courier, monospace !important;
+}
+
+.dark .leaflet-control-scale-line {
+  background: rgba(23, 26, 31, 0.85) !important;
+  border-color: #cbd5e1 !important;
+  color: #e6ebf2 !important;
+}
+
+.leaflet-control-attribution {
+  font-size: 9px !important;
+  background: rgba(255, 255, 255, 0.82) !important;
+  color: #222 !important;
+  border-top: 1px solid var(--gis-shadow);
+  border-left: 1px solid var(--gis-shadow);
+  padding: 1px 5px !important;
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(23, 26, 31, 0.86) !important;
+  color: #cbd5e1 !important;
 }

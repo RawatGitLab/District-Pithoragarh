@@ -1,63 +1,56 @@
 import { useEffect, useState, useMemo } from "react";
 import { GisFeature, LayerConfig, BaseMap } from "./types";
+import { KeyPlace } from "./constants/keyPlaces";
 import Sidebar from "./components/Sidebar";
 import MapComponent from "./components/MapComponent";
 import AttributeTable from "./components/AttributeTable";
 import ThemeToggle from "./components/ThemeToggle";
 import Login from "./components/Login";
-import { 
-  Database, 
-  Layers, 
-  MapPin, 
-  Compass, 
-  Globe, 
-  Eye, 
-  VolumeX, 
-  Loader2, 
-  AlertCircle, 
-  Sparkles, 
-  Info,
+import {
+  Layers,
+  Table,
+  Loader2,
   ServerCrash,
   RefreshCw,
-  LogOut
+  LogOut,
+  Globe,
+  X,
+  Info,
 } from "lucide-react";
+
+type OpenMenu = "file" | "edit" | "view" | "layers" | "tools" | "help" | null;
 
 export default function App() {
   const [features, setFeatures] = useState<GisFeature[]>([]);
   const [layers, setLayers] = useState<LayerConfig[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
 
-  // Authentication State
+  // Authentication
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return sessionStorage.getItem("geoportal_auth") === "true";
   });
 
-  const handleLoginSuccess = () => {
-    sessionStorage.setItem("geoportal_auth", "true");
-    setIsAuthenticated(true);
-  };
+  // Docked Panes & Menus
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [isTableCollapsed, setIsTableCollapsed] = useState<boolean>(false);
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [showHelpDialog, setShowHelpDialog] = useState<boolean>(false);
+  const [fitExtentTrigger, setFitExtentTrigger] = useState<number>(0);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem("geoportal_auth");
-    setIsAuthenticated(false);
-    setIsSidebarCollapsed(true);
-    setIsTableCollapsed(true);
-  };
-
-  // Map & Interaction state
+  // Map & Interaction State
   const [activeBaseMap, setActiveBaseMap] = useState<string>("osm");
   const [selectedFeature, setSelectedFeature] = useState<GisFeature | null>(null);
   const [hoveredFeature, setHoveredFeature] = useState<GisFeature | null>(null);
-  const [isTableCollapsed, setIsTableCollapsed] = useState<boolean>(true);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(true);
   const [zoomToLayerName, setZoomToLayerName] = useState<string | null>(null);
+  const [selectedKeyPlaceId, setSelectedKeyPlaceId] = useState<string | null>(null);
 
-  // Dynamic Measurement state (Distance & Area)
+  // Measurement State
   const [measureMode, setMeasureMode] = useState<"none" | "distance" | "area">("none");
   const [measurePoints, setMeasurePoints] = useState<{ lat: number; lng: number }[]>([]);
 
-  // Theme State (Default to Light Mode)
+  // Theme State (Default Light)
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
@@ -69,63 +62,84 @@ export default function App() {
     localStorage.setItem("theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+
+  const handleLoginSuccess = () => {
+    sessionStorage.setItem("geoportal_auth", "true");
+    setIsAuthenticated(true);
+    setIsSidebarCollapsed(false);
+    setIsTableCollapsed(false);
   };
 
-  // Standard Basemaps (free of credentials)
-  const baseMaps: BaseMap[] = useMemo(() => [
-    {
-      id: "osm",
-      name: "OpenStreetMap",
-      url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      thumbnail: "",
-      desc: "Standard road map style"
-    },
-    {
-      id: "light",
-      name: "CartoDB Light",
-      url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      thumbnail: "",
-      desc: "Minimalist grayscale background"
-    },
-    {
-      id: "dark",
-      name: "CartoDB Dark",
-      url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      thumbnail: "",
-      desc: "High-contrast dark canvas"
-    },
-    {
-      id: "satellite",
-      name: "Esri Satellite",
-      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
-      thumbnail: "",
-      desc: "Global high-res satellite photos"
-    },
-    {
-      id: "terrain",
-      name: "Esri Terrain",
-      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
-      attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, USGS, NPS',
-      thumbnail: "",
-      desc: "Topographic outline contouring"
-    },
-    {
-      id: "bhuvan",
-      name: "ISRO Bhuvan",
-      url: "/api/bhuvan-tiles/{z}/{x}/{y}",
-      attribution: 'Tiles &copy; ISRO Bhuvan &mdash; NRSC, Government of India',
-      thumbnail: "",
-      desc: "Indian National Geospatial Platform"
-    }
-  ], []);
+  const handleLogout = () => {
+    sessionStorage.removeItem("geoportal_auth");
+    setIsAuthenticated(false);
+    setOpenMenu(null);
+  };
 
-  // Fetch geographic features from backend Express server (connecting to MongoDB Atlas)
+  const handleSelectKeyPlace = (place: KeyPlace) => {
+    setSelectedKeyPlaceId(place.id);
+    setIsTableCollapsed(false);
+  };
+
+  // Standard Basemaps (served via same-origin proxy with automatic fallback)
+  const baseMaps: BaseMap[] = useMemo(
+    () => [
+      {
+        id: "osm",
+        name: "OpenStreetMap",
+        url: "/api/tiles/osm/{z}/{x}/{y}",
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        thumbnail: "",
+        desc: "Standard road map style",
+      },
+      {
+        id: "light",
+        name: "CartoDB Light",
+        url: "/api/tiles/light/{z}/{x}/{y}",
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        thumbnail: "",
+        desc: "Minimalist grayscale background",
+      },
+      {
+        id: "dark",
+        name: "CartoDB Dark",
+        url: "/api/tiles/dark/{z}/{x}/{y}",
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        thumbnail: "",
+        desc: "High-contrast dark canvas",
+      },
+      {
+        id: "satellite",
+        name: "Esri Satellite",
+        url: "/api/tiles/satellite/{z}/{x}/{y}",
+        attribution: "Tiles &copy; Esri",
+        thumbnail: "",
+        desc: "Global high-res satellite photos",
+      },
+      {
+        id: "terrain",
+        name: "Esri Terrain",
+        url: "/api/tiles/terrain/{z}/{x}/{y}",
+        attribution: "Tiles &copy; Esri",
+        thumbnail: "",
+        desc: "Topographic outline contouring",
+      },
+      {
+        id: "bhuvan",
+        name: "ISRO Bhuvan",
+        url: "/api/tiles/bhuvan/{z}/{x}/{y}",
+        attribution: "Tiles &copy; ISRO Bhuvan",
+        thumbnail: "",
+        desc: "Indian National Geospatial Platform",
+      },
+    ],
+    []
+  );
+
   useEffect(() => {
     fetchFeatures();
   }, []);
@@ -135,109 +149,83 @@ export default function App() {
     setError(null);
     try {
       const response = await fetch(force ? "/api/features?force=true" : "/api/features");
-      if (!response.ok) {
-        throw new Error(`Failed to load features from MongoDB database: Server responded with ${response.status}`);
-      }
-      
+      if (!response.ok) throw new Error(`Server responded with ${response.status}`);
       const data = await response.json();
-      if (!data.success) {
-        throw new Error(data.error || "Unknown database fetching error");
-      }
+      if (!data.success) throw new Error(data.error || "Unknown database fetching error");
+
+      setIsOffline(Boolean(data.offline));
 
       const rawFeatures: GisFeature[] = (data.features || []).filter((feat: any) => {
-        const layerName = feat?.properties?.layer || feat?.properties?.Layer || feat?.properties?.LAYER || "";
+        const layerName =
+          feat?.properties?.layer || feat?.properties?.Layer || feat?.properties?.LAYER || "";
         return layerName !== "Health-Ayurvedic-Centres";
       });
+
       const gisFeatures = rawFeatures.map((feat) => {
         const props = feat.properties || {};
         let layerName = props.layer || props.Layer || props.LAYER || "";
-        // Normalize river layer names to the standardized name with double spaces
-        if (layerName === "River-Perennial" || layerName === "River-Perennial(1965)" || layerName === "River-Perennial  (1965)") {
+        if (
+          layerName === "River-Perennial" ||
+          layerName === "River-Perennial(1965)" ||
+          layerName === "River-Perennial  (1965)"
+        ) {
           layerName = "River-Perennial  (1965)";
-        } else if (layerName === "River-Non-Perennial" || layerName === "River-Non-Perennial(1965)" || layerName === "River-Non-Perennial  (1965)") {
+        } else if (
+          layerName === "River-Non-Perennial" ||
+          layerName === "River-Non-Perennial(1965)" ||
+          layerName === "River-Non-Perennial  (1965)"
+        ) {
           layerName = "River-Non-Perennial  (1965)";
         }
-        
-        // Ensure all possible casing variations of the layer property are populated consistently
-        const updatedProperties = { 
-          ...props,
-          layer: layerName,
-          Layer: layerName,
-          LAYER: layerName
-        };
-
         return {
           ...feat,
-          properties: updatedProperties
+          properties: { ...props, layer: layerName, Layer: layerName, LAYER: layerName },
         };
       });
+
       setFeatures(gisFeatures);
-      
-      // Auto-classify layers dynamically from the features loaded
       buildLayerConfiguration(gisFeatures);
       setLoading(false);
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "An unexpected error occurred while fetching GIS data from Atlas.");
+      setError(err.message || "An unexpected error occurred while fetching GIS data.");
       setLoading(false);
     }
   };
 
-  // Analyze features to identify unique layers, geometry types, and assign aesthetic styling
   const buildLayerConfiguration = (loadedFeatures: GisFeature[]) => {
     const layerCounts: Record<string, number> = {};
     const layerTypes: Record<string, "point" | "linestring" | "polygon" | "unknown"> = {};
 
     loadedFeatures.forEach((feat) => {
-      // Find layer property dynamically
-      const layerName = 
-        feat.properties.layer || 
-        feat.properties.Layer || 
-        feat.properties.LAYER || 
+      const layerName =
+        feat.properties.layer ||
+        feat.properties.Layer ||
+        feat.properties.LAYER ||
         "General Feature";
-        
       layerCounts[layerName] = (layerCounts[layerName] || 0) + 1;
-      
-      if (layerName === "Landuse-Agriculture") {
-        console.log("DEBUG: Found feature for Landuse-Agriculture");
-      }
-      // Classify geometry type
+
       const geomType = feat.geometry?.type;
       if (geomType) {
-        if (geomType.toLowerCase().includes("point")) {
-          layerTypes[layerName] = "point";
-        } else if (geomType.toLowerCase().includes("line")) {
-          layerTypes[layerName] = "linestring";
-        } else if (geomType.toLowerCase().includes("polygon")) {
-          layerTypes[layerName] = "polygon";
-        } else if (!layerTypes[layerName]) {
-          layerTypes[layerName] = "unknown";
-        }
+        const lower = geomType.toLowerCase();
+        if (lower.includes("point")) layerTypes[layerName] = "point";
+        else if (lower.includes("line")) layerTypes[layerName] = "linestring";
+        else if (lower.includes("polygon")) layerTypes[layerName] = "polygon";
+        else if (!layerTypes[layerName]) layerTypes[layerName] = "unknown";
       } else if (!layerTypes[layerName]) {
         layerTypes[layerName] = "unknown";
       }
     });
 
-    // Create sorted layer config array
-    const layerNames = Object.keys(layerCounts);
-    
-    // Sort layers to make outer structures (boundaries) go below details (rivers, villages)
-    // Polygons must go first in layers configuration so that Leaflet layers renders them at the bottom index (to avoid overlay blocking village clicks!)
-    // Points (villages) should render on top
-    const sortPriority = (name: string, type: string) => {
-      if (type === "polygon") return 1;
-      if (type === "linestring") return 2;
-      if (type === "point") return 3;
-      return 4;
-    };
-
-    layerNames.sort((a, b) => sortPriority(a, layerTypes[a]) - sortPriority(b, layerTypes[b]));
+    const sortPriority = (type: string) =>
+      type === "polygon" ? 1 : type === "linestring" ? 2 : type === "point" ? 3 : 4;
+    const layerNames = Object.keys(layerCounts).sort(
+      (a, b) => sortPriority(layerTypes[a]) - sortPriority(layerTypes[b])
+    );
 
     const configuration: LayerConfig[] = layerNames.map((name, index) => {
       const type = layerTypes[name] || "unknown";
-      
-      // Determine elegant theme coloring based on standard GIS mapping schemas
-      let color = "#000000"; // default black
+      let color = "#000000";
       let fillColor = "transparent";
       let weight = 2;
       let opacity = 0.85;
@@ -245,221 +233,288 @@ export default function App() {
 
       const lowerName = name.toLowerCase();
       if (type === "polygon") {
-        color = "#000000"; // All Polygon layers hollow with black boundary by default
-        fillColor = "transparent";
+        color = "#000000";
         weight = 2.5;
         opacity = 1.0;
-        fillOpacity = 0;
       } else if (lowerName.includes("village")) {
-        color = "#ec4899"; // bright pink villages selector
+        color = "#ec4899";
         fillColor = "#f472b6";
         weight = 1.5;
         opacity = 0.95;
-      } else if (lowerName.includes("river") || lowerName.includes("canal") || lowerName.includes("water")) {
-        color = "#0ea5e9"; // stream sky blue
-        fillColor = "transparent";
+      } else if (
+        lowerName.includes("river") ||
+        lowerName.includes("canal") ||
+        lowerName.includes("water")
+      ) {
+        color = "#0ea5e9";
         weight = 2.5;
         opacity = 1.0;
-        fillOpacity = 0;
       } else if (lowerName.includes("road")) {
-        color = "#f97316"; // orange roads
-        fillColor = "transparent";
+        color = "#f97316";
         weight = 2.0;
         opacity = 0.9;
-        fillOpacity = 0;
       } else if (type === "linestring") {
         const hue = (index * 137.5) % 360;
         color = `hsl(${hue}, 75%, 50%)`;
-        fillColor = "transparent";
         weight = 2.0;
         opacity = 0.9;
-        fillOpacity = 0;
       } else {
-        // Dynamic palette for any other shapefile imported
-        const hue = (index * 137.5) % 360; 
+        const hue = (index * 137.5) % 360;
         color = `hsl(${hue}, 70%, 45%)`;
         fillColor = `hsl(${hue}, 70%, 65%)`;
       }
 
       return {
-        id: `layer-${index}-${name.replace(/\s+/g, '-')}`,
-        name: name,
-        visible: 
-          lowerName === "district-boundary" || 
-          lowerName === "district_boundary",
-        type: type,
-        color: color,
-        fillColor: fillColor,
-        opacity: opacity,
-        fillOpacity: fillOpacity,
-        weight: weight,
-        itemCount: layerCounts[name]
+        id: `layer-${index}-${name.replace(/\s+/g, "-")}`,
+        name,
+        visible: lowerName === "district-boundary" || lowerName === "district_boundary",
+        type,
+        color,
+        fillColor,
+        opacity,
+        fillOpacity,
+        weight,
+        itemCount: layerCounts[name],
       };
     });
 
     setLayers(configuration);
   };
 
-  // Handle sidebar interactivity toggles
   const toggleLayer = (id: string) => {
     setLayers((prev) => {
-      const layerToToggle = prev.find((l) => l.id === id);
-
-      // If the layer is going to be hidden and has the selected feature, clear the selection
-      if (layerToToggle && layerToToggle.visible && selectedFeature) {
+      const target = prev.find((l) => l.id === id);
+      if (target && target.visible && selectedFeature) {
         const featLayerName =
           selectedFeature.properties.layer ||
           selectedFeature.properties.Layer ||
           selectedFeature.properties.LAYER;
-
-        if (featLayerName === layerToToggle.name) {
-          setSelectedFeature(null);
-        }
+        if (featLayerName === target.name) setSelectedFeature(null);
       }
-
       return prev.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l));
     });
   };
 
   const updateLayerOpacity = (id: string, opacity: number) => {
-    setLayers((prev) =>
-      prev.map((l) => (l.id === id ? { ...l, opacity: opacity } : l))
-    );
+    setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, opacity } : l)));
   };
 
   const updateLayerColor = (id: string, color: string) => {
-    setLayers((prev) => {
-      return prev.map((l) => {
-        if (l.id === id) {
-          // If the fill color was same as color, update it too
-          return { 
-            ...l, 
-            color: color, 
-            fillColor: color 
-          };
-        }
-        return l;
-      });
-    });
+    setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, color, fillColor: color } : l)));
   };
 
   const handleResetToExtent = () => {
     setSelectedFeature(null);
     setHoveredFeature(null);
+    setSelectedKeyPlaceId(null);
     setMeasureMode("none");
     setMeasurePoints([]);
-    // Reset layer visibility to only active district boundary and default opacity
-    setLayers((prev) => prev.map((l) => {
-      const lowerName = l.name.toLowerCase();
-      const isDistrict = lowerName === "district-boundary" || lowerName === "district_boundary";
-      return {
-        ...l,
-        visible: isDistrict,
-        opacity: l.type === "polygon" ? 1.0 : 0.9
-      };
-    }));
+    setFitExtentTrigger((c) => c + 1);
   };
 
   const toggleAllLayers = (visible: boolean) => {
     setLayers((prev) => prev.map((l) => ({ ...l, visible })));
   };
 
+  const menuDefinitions: Record<Exclude<OpenMenu, null>, Array<{ label: string; action: () => void; divider?: boolean }>> = {
+    file: [
+      { label: "Sync Database", action: () => fetchFeatures(true) },
+      { label: "Reset District Extent", action: handleResetToExtent, divider: true },
+      { label: "Logout", action: handleLogout },
+    ],
+    edit: [
+      { label: "Clear Selection", action: () => { setSelectedFeature(null); setSelectedKeyPlaceId(null); } },
+      { label: "Clear Measurements", action: () => { setMeasureMode("none"); setMeasurePoints([]); } },
+    ],
+    view: [
+      { label: isSidebarCollapsed ? "Show Layers Pane" : "Hide Layers Pane", action: () => setIsSidebarCollapsed((p) => !p) },
+      { label: isTableCollapsed ? "Show Attribute Table" : "Hide Attribute Table", action: () => setIsTableCollapsed((p) => !p), divider: true },
+      { label: "Fit District Extent", action: () => setFitExtentTrigger((c) => c + 1) },
+      { label: theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme", action: toggleTheme },
+    ],
+    layers: [
+      { label: "Show All Layers", action: () => toggleAllLayers(true) },
+      { label: "Hide All Layers", action: () => toggleAllLayers(false), divider: true },
+      { label: "Basemap: OpenStreetMap", action: () => setActiveBaseMap("osm") },
+      { label: "Basemap: Esri Satellite", action: () => setActiveBaseMap("satellite") },
+      { label: "Basemap: Esri Terrain", action: () => setActiveBaseMap("terrain") },
+    ],
+    tools: [
+      { label: "Measure Distance", action: () => { setMeasureMode("distance"); setMeasurePoints([]); } },
+      { label: "Measure Area", action: () => { setMeasureMode("area"); setMeasurePoints([]); }, divider: true },
+      { label: "Stop Measuring", action: () => { setMeasureMode("none"); setMeasurePoints([]); } },
+    ],
+    help: [
+      { label: "About District Pithoragarh GIS", action: () => setShowHelpDialog(true) },
+    ],
+  };
+
   return (
-    <div className="flex flex-col h-screen w-screen bg-slate-100 overflow-hidden font-sans">
-      {/* Visual Navigation Header */}
-      <header className="h-14 bg-slate-900 text-slate-100 px-4 flex items-center justify-between border-b border-slate-950 shrink-0 select-none shadow-md">
-        <div className="flex items-center space-x-3">
-          <div className="bg-indigo-600 p-1.5 rounded-lg text-white shadow-sm flex items-center justify-center">
-            <Compass className="w-5 h-5 text-indigo-100" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold tracking-tight text-white uppercase">Geography For District Planners/Administrators</span>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-bold px-1.5 py-0.5 rounded border border-emerald-500/30 animate-pulse">
-                Live Server
-              </span>
-            </div>
-            <h2 className="text-base font-bold tracking-tight text-slate-200">District Pithoragarh [Code: 062]</h2>
-          </div>
-        </div>
-
-        {/* Global summary specs */}
-        <div className="flex items-center space-x-3 text-xs font-semibold text-slate-300">
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          <button
-            onClick={() => fetchFeatures(true)}
-            disabled={loading}
-            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 disabled:bg-indigo-800/40 text-white font-extrabold px-3 py-1.5 rounded-lg text-xs shadow-md transition duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none"
-            title="Force reload all GIS layers from live MongoDB Atlas database"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Sync Database</span>
-          </button>
-          <div className="hidden md:flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-md">
-            <Layers className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Layers: <strong className="text-white font-mono">{layers.length}</strong></span>
-          </div>
-          <div className="hidden md:flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-md">
-            <Database className="w-3.5 h-3.5 text-pink-400" />
-            <span>Entities: <strong className="text-white font-mono">{features.length}</strong></span>
-          </div>
-
-          {/* Logout Button */}
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-extrabold px-3 py-1.5 rounded-lg text-xs shadow-md transition duration-150 cursor-pointer select-none"
-            title="Sign out of Geoportal"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Logout</span>
-          </button>
+    <div
+      className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--gis-chrome)] text-[var(--gis-ink)]"
+      onClick={() => openMenu && setOpenMenu(null)}
+    >
+      {/* Top Classic Steel-Blue Title Bar */}
+      <header className="gis-titlebar h-[28px] px-2.5 flex items-center justify-between gap-2 shrink-0 select-none">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[11px] font-bold tracking-tight truncate">
+            GEOGRAPHY FOR DISTRICT PLANNERS/ADMINISTRATORS - District Pithoragarh [Code: 062]
+          </span>
+          <span className="hidden sm:inline-block text-[10px] font-semibold bg-white/15 border border-white/30 px-1.5 py-[0.5px] rounded-[2px] whitespace-nowrap">
+            {isOffline ? "Offline Preview" : "Geo Server"}
+          </span>
         </div>
       </header>
 
-      {/* Main Core GIS Workspace Layout */}
-      <main className="flex-1 flex overflow-hidden min-h-0 relative">
+      {/* Menu Bar + Raised Action Toolbar Strip */}
+      <div
+        className="bg-[var(--gis-chrome)] border-b border-[var(--gis-border)] px-2 py-1 flex items-center justify-between gap-2 shrink-0 select-none relative z-[1500]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Left Classic Menus */}
+        <nav className="flex items-center gap-0.5 text-[11px]" aria-label="Application menu">
+          {(["file", "edit", "view", "layers", "tools", "help"] as const).map((key) => (
+            <div key={key} className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((prev) => (prev === key ? null : key))}
+                className={`px-2 py-1 rounded-[2px] capitalize cursor-pointer whitespace-nowrap ${
+                  openMenu === key
+                    ? "bg-[var(--gis-menu-hover)] text-[var(--gis-menu-hover-ink)] font-semibold"
+                    : "hover:bg-[var(--gis-chrome-light)] text-[var(--gis-ink)]"
+                }`}
+              >
+                {key}
+              </button>
+
+              {openMenu === key && (
+                <div className="gis-panel absolute left-0 top-full mt-[1px] min-w-[185px] py-1 z-[2000] shadow-md bg-[var(--gis-chrome-light)]">
+                  {menuDefinitions[key].map((item) => (
+                    <div key={item.label}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          item.action();
+                          setOpenMenu(null);
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-[11px] text-[var(--gis-ink)] hover:bg-[var(--gis-menu-hover)] hover:text-[var(--gis-menu-hover-ink)] cursor-pointer whitespace-nowrap"
+                      >
+                        {item.label}
+                      </button>
+                      {item.divider && <div className="gis-divider-h my-1 mx-1.5" />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </nav>
+
+        {/* Right Classic Action Buttons */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+
+          <button
+            type="button"
+            onClick={() => fetchFeatures(true)}
+            disabled={loading}
+            className="gis-btn h-[26px] px-2.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            title="Reload GIS layers from database"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[#1c4e8a] dark:text-blue-400 ${
+                loading ? "animate-spin" : ""
+              }`}
+            />
+            <span className="hidden sm:inline">Sync Database</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsSidebarCollapsed((p) => !p)}
+            className="gis-btn h-[26px] px-2.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            title="Toggle Layers pane"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#b45309] dark:text-amber-400" />
+            <span className="hidden md:inline">
+              Layers: <strong className="font-mono tabular-nums">{layers.length}</strong>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsTableCollapsed((p) => !p)}
+            className="gis-btn h-[26px] px-2.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            title="Toggle Attribute Table pane"
+          >
+            <Table className="w-3.5 h-3.5 text-[#475569] dark:text-slate-300" />
+            <span className="hidden md:inline">
+              Entities:{" "}
+              <strong className="font-mono tabular-nums">{features.length.toLocaleString()}</strong>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="gis-btn h-[26px] px-2.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            title="Sign out of Geoportal"
+          >
+            <LogOut className="w-3.5 h-3.5 text-[#b91c1c] dark:text-rose-400" />
+            <span className="hidden sm:inline">Logout</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Docked 3-Pane GIS Workspace */}
+      <main className="flex-1 flex min-h-0 min-w-0 p-1 gap-1 relative overflow-hidden">
         {loading ? (
-          <div className="absolute inset-x-0 inset-y-0 bg-slate-900/90 backdrop-blur-sm flex flex-col items-center justify-center z-50 p-6 select-none font-sans">
-            <div className="bg-slate-800 border border-slate-700/80 p-8 rounded-2xl shadow-2xl flex flex-col items-center max-w-sm text-center">
-              <div className="h-12 w-12 rounded-full bg-indigo-500/10 flex items-center justify-center mb-4">
-                <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
+          <div className="flex-1 gis-sunken flex items-center justify-center p-6">
+            <div className="gis-panel p-[2px] w-full max-w-sm shadow-md">
+              <div className="gis-titlebar px-2.5 py-1 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5" />
+                <span className="text-[11px] font-bold">Synchronizing Spatial Server</span>
               </div>
-              <h3 className="text-sm font-bold text-slate-100">Synchronizing Spatial Shapefiles Server</h3>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Connecting securely to database. Downloading geographical boundaries, river streams, and villages of <span className="text-indigo-400 font-semibold">Pithoragarh</span>...
-              </p>
-              
-              {/* Spinning status indicator */}
-              <div className="w-full bg-slate-700 h-1 rounded-full overflow-hidden mt-6">
-                <div className="bg-indigo-500 h-full w-2/3 rounded-full animate-pulse" />
+              <div className="p-4 bg-[var(--gis-chrome)] space-y-3">
+                <div className="flex items-center gap-3">
+                  <Loader2 className="w-5 h-5 text-[var(--gis-link)] animate-spin shrink-0" />
+                  <span className="text-[11px] text-[var(--gis-ink)] leading-snug">
+                    Connecting to database and loading layers for <strong>Pithoragarh</strong>...
+                  </span>
+                </div>
+                <div className="gis-sunken h-3.5 p-[2px] flex gap-[2px]">
+                  <div className="w-1/3 h-full bg-[var(--gis-title-mid)] animate-pulse" />
+                  <div className="w-1/3 h-full bg-[var(--gis-title-mid)] animate-pulse" />
+                </div>
               </div>
-              <span className="text-[9px] text-slate-500 font-mono mt-2 uppercase tracking-widest">Awaiting MongoDB Live Stream</span>
             </div>
           </div>
         ) : error ? (
-          <div className="absolute inset-x-0 inset-y-0 bg-slate-950 flex flex-col items-center justify-center z-[100] p-6 text-center select-none font-sans">
-            <div className="bg-slate-900 border border-red-500/20 max-w-md p-8 rounded-2xl shadow-2xl flex flex-col items-center">
-              <div className="w-12 h-12 bg-red-500/10 rounded-full flex items-center justify-center mb-4 text-red-500">
-                <ServerCrash className="w-6 h-6" />
+          <div className="flex-1 gis-sunken flex items-center justify-center p-6">
+            <div className="gis-panel p-[2px] w-full max-w-md shadow-md">
+              <div className="gis-titlebar px-2.5 py-1 flex items-center gap-1.5">
+                <ServerCrash className="w-3.5 h-3.5" />
+                <span className="text-[11px] font-bold">Database Connection Error</span>
               </div>
-              <h3 className="text-base font-bold text-slate-100">Database Connection Failed</h3>
-              <p className="text-xs text-red-400/90 font-mono bg-red-950/20 border border-red-900/35 p-3 rounded-md mt-3 mb-4 text-left leading-relaxed break-words w-full">
-                {error}
-              </p>
-              <p className="text-xs text-slate-400 leading-normal max-w-sm">
-                Ensure that your Atlas Cluster allows connection requests, and that your collection contains valid GeoJSON shapefiles.
-              </p>
-              <button
-                onClick={fetchFeatures}
-                className="mt-6 font-semibold text-xs bg-indigo-600 font-sans hover:bg-indigo-500 text-white px-5 py-2 rounded-lg shadow-md hover:shadow-indigo-500/10 transition-all duration-150"
-              >
-                Retry Connection
-              </button>
+              <div className="p-4 bg-[var(--gis-chrome)] space-y-3">
+                <div className="gis-sunken p-2 text-[11px] font-mono text-[var(--gis-status-err)] break-words">
+                  {error}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => fetchFeatures(true)}
+                    className="gis-btn px-4 py-1 text-[11px] font-bold"
+                  >
+                    Retry Connection
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         ) : (
           <>
-            {/* Left Sidebar - Layer Configs and Basemaps */}
+            {/* Docked Left Pane */}
             <Sidebar
               layers={layers}
               toggleLayer={toggleLayer}
@@ -481,9 +536,10 @@ export default function App() {
               measurePoints={measurePoints}
               setMeasurePoints={setMeasurePoints}
               disabled={!isAuthenticated}
+              isOffline={isOffline}
             />
 
-            {/* Center Map Workboard */}
+            {/* Center Map Viewport */}
             <MapComponent
               features={features}
               layers={layers}
@@ -506,9 +562,12 @@ export default function App() {
               toggleLayer={toggleLayer}
               theme={theme}
               onToggleTheme={toggleTheme}
+              selectedKeyPlaceId={selectedKeyPlaceId}
+              onSelectKeyPlace={handleSelectKeyPlace}
+              fitExtentTrigger={fitExtentTrigger}
             />
 
-            {/* Right Pane Attribute Table */}
+            {/* Docked Right Pane */}
             <AttributeTable
               features={features}
               layers={layers}
@@ -520,12 +579,56 @@ export default function App() {
               }}
               onRefresh={() => fetchFeatures(true)}
               disabled={!isAuthenticated}
+              isOffline={isOffline}
+              selectedKeyPlaceId={selectedKeyPlaceId}
+              onSelectKeyPlace={handleSelectKeyPlace}
             />
           </>
         )}
       </main>
 
-      {/* Login Screen Overlay */}
+      {/* Help / About Dialog */}
+      {showHelpDialog && (
+        <div className="fixed inset-0 z-[5000] flex items-center justify-center p-4 bg-black/30">
+          <div className="gis-panel p-[2px] w-full max-w-sm shadow-xl">
+            <div className="gis-titlebar px-2.5 py-1 flex items-center justify-between">
+              <span className="text-[11px] font-bold flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" />
+                About District Pithoragarh GIS
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHelpDialog(false)}
+                className="gis-btn w-4 h-4 flex items-center justify-center"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </div>
+            <div className="p-4 bg-[var(--gis-chrome)] space-y-3 text-[11px] text-[var(--gis-ink)]">
+              <p className="leading-snug">
+                Interactive GIS workspace for planners and administrators covering{" "}
+                <strong>District Pithoragarh (Code 062)</strong>, Uttarakhand (State Code 05).
+              </p>
+              <div className="gis-sunken p-2 space-y-1 text-[10px] font-mono tabular-nums">
+                <div>Layers Loaded: {layers.length}</div>
+                <div>Features Loaded: {features.length.toLocaleString()}</div>
+                <div>Database Status: {isOffline ? "Offline Preview" : "Connected"}</div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowHelpDialog(false)}
+                  className="gis-btn px-4 py-1 text-[11px] font-bold"
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Login Dialog Overlay */}
       {!isAuthenticated && (
         <Login
           onLoginSuccess={handleLoginSuccess}

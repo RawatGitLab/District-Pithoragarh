@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import L from "leaflet";
 import { GisFeature, LayerConfig, BaseMap } from "../types";
-import { Maximize2, Move, Search, X, MapPin } from "lucide-react";
+import { KEY_PLACES, KeyPlace } from "../constants/keyPlaces";
+import { Maximize2, Search, X, MapPin, Plus, Minus, Move, LocateFixed } from "lucide-react";
 
 interface MapComponentProps {
   features: GisFeature[];
@@ -23,12 +24,15 @@ interface MapComponentProps {
   toggleLayer: (id: string) => void;
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
+  selectedKeyPlaceId?: string | null;
+  onSelectKeyPlace?: (place: KeyPlace) => void;
+  fitExtentTrigger?: number;
 }
 
 const isLatLngValid = (latlng: any): boolean => {
   if (!latlng) return false;
-  const lat = latlng.lat !== undefined ? latlng.lat : (Array.isArray(latlng) ? latlng[0] : null);
-  const lng = latlng.lng !== undefined ? latlng.lng : (Array.isArray(latlng) ? latlng[1] : null);
+  const lat = latlng.lat !== undefined ? latlng.lat : Array.isArray(latlng) ? latlng[0] : null;
+  const lng = latlng.lng !== undefined ? latlng.lng : Array.isArray(latlng) ? latlng[1] : null;
   return (
     typeof lat === "number" &&
     typeof lng === "number" &&
@@ -44,64 +48,15 @@ const isLatLngValid = (latlng: any): boolean => {
 };
 
 const isBoundsValid = (bounds: L.LatLngBounds | null | undefined): boolean => {
-  if (!bounds || typeof bounds.isValid !== "function" || !bounds.isValid()) {
-    return false;
-  }
+  if (!bounds || typeof bounds.isValid !== "function" || !bounds.isValid()) return false;
   try {
-    const sw = bounds.getSouthWest();
-    const ne = bounds.getNorthEast();
-    return isLatLngValid(sw) && isLatLngValid(ne);
-  } catch (e) {
+    return isLatLngValid(bounds.getSouthWest()) && isLatLngValid(bounds.getNorthEast());
+  } catch {
     return false;
   }
 };
 
-// Safe Leaflet Canvas overrides to prevent "Cannot read properties of undefined (reading 'clearRect')" during fast state/layer updates or unmounts
-if (typeof window !== "undefined" && L && (L as any).Canvas) {
-  const CanvasProto = (L as any).Canvas.prototype;
-  
-  if (CanvasProto._clear) {
-    const originalClear = CanvasProto._clear;
-    CanvasProto._clear = function (this: any) {
-      if (!this._map || !this._ctx) {
-        return;
-      }
-      try {
-        originalClear.call(this);
-      } catch (e) {
-        console.warn("Guarded Leaflet Canvas _clear error:", e);
-      }
-    };
-  }
-
-  if (CanvasProto._redraw) {
-    const originalRedraw = CanvasProto._redraw;
-    CanvasProto._redraw = function (this: any) {
-      if (!this._map || !this._ctx) {
-        return;
-      }
-      try {
-        originalRedraw.call(this);
-      } catch (e) {
-        console.warn("Guarded Leaflet Canvas _redraw error:", e);
-      }
-    };
-  }
-
-  if (CanvasProto._updatePath) {
-    const originalUpdatePath = CanvasProto._updatePath;
-    CanvasProto._updatePath = function (this: any, layer: any) {
-      if (!this._map || !this._ctx) {
-        return;
-      }
-      try {
-        originalUpdatePath.call(this, layer);
-      } catch (e) {
-        console.warn("Guarded Leaflet Canvas _updatePath error:", e);
-      }
-    };
-  }
-}
+// Safe geometry helper guards are applied inline on map/layer operations
 
 export default function MapComponent({
   features,
@@ -110,7 +65,6 @@ export default function MapComponent({
   baseMaps,
   selectedFeature,
   onFeatureSelect,
-  hoveredFeature,
   setHoveredFeature,
   isTableCollapsed,
   setIsTableCollapsed,
@@ -121,15 +75,21 @@ export default function MapComponent({
   zoomToLayerName,
   clearZoomToLayer,
   toggleLayer,
-  theme,
-  onToggleTheme
+  selectedKeyPlaceId,
+  onSelectKeyPlace,
+  fitExtentTrigger = 0,
 }: MapComponentProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const geojsonLayersRef = useRef<Record<string, L.GeoJSON>>({});
+  const keyPlacesGroupRef = useRef<L.FeatureGroup | null>(null);
   const selectionHighlightRef = useRef<L.Layer | null>(null);
   const measureGroupRef = useRef<L.FeatureGroup | null>(null);
+  const measureRendererRef = useRef<L.SVG | null>(null);
+  const previewLineRef = useRef<L.Polyline | null>(null);
+  const previewPolyRef = useRef<L.Polygon | null>(null);
+  const measurePointsRef = useRef<{ lat: number; lng: number }[]>(measurePoints);
   const latRef = useRef<HTMLSpanElement>(null);
   const lngRef = useRef<HTMLSpanElement>(null);
   const measureModeRef = useRef(measureMode);
@@ -138,84 +98,142 @@ export default function MapComponent({
     measureModeRef.current = measureMode;
   }, [measureMode]);
 
-  const [mouseCoords, setMouseCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [zoomLevel, setZoomLevel] = useState<number>(9);
+  useEffect(() => {
+    measurePointsRef.current = measurePoints;
+  }, [measurePoints]);
 
-  // Search feature state
+  const [zoomLevel, setZoomLevel] = useState<number>(9);
   const [mapSearchQuery, setMapSearchQuery] = useState<string>("");
   const [showMapSuggestions, setShowMapSuggestions] = useState<boolean>(false);
 
-  // Compute suggestions from loaded GIS features
-  const filteredSearchFeatures = useMemo(() => {
-    if (!mapSearchQuery.trim()) return [];
-    const query = mapSearchQuery.toLowerCase();
-    const matches: GisFeature[] = [];
-    const seenNames = new Set<string>();
+  const searchSuggestions = useMemo(() => {
+    const q = mapSearchQuery.trim().toLowerCase();
+    if (!q) return [];
 
+    const results: Array<
+      | { kind: "place"; place: KeyPlace; label: string; tag: string }
+      | { kind: "feature"; feature: GisFeature; label: string; tag: string }
+    > = [];
+
+    KEY_PLACES.forEach((place) => {
+      if (place.name.toLowerCase().includes(q) || place.tehsil.toLowerCase().includes(q)) {
+        results.push({ kind: "place", place, label: place.name, tag: "Town" });
+      }
+    });
+
+    const seenNames = new Set<string>();
     for (const feat of features) {
-      const name = feat.properties.name || feat.properties.Name || feat.properties.village_name || feat.properties.Village_Name || "";
+      const name =
+        feat.properties.name ||
+        feat.properties.Name ||
+        feat.properties.village_name ||
+        feat.properties.Village_Name ||
+        "";
       if (name && typeof name === "string") {
-        const lowerName = name.toLowerCase();
-        if (lowerName.includes(query) && !seenNames.has(lowerName)) {
-          seenNames.add(lowerName);
-          matches.push(feat);
-          if (matches.length >= 8) break;
+        const lower = name.toLowerCase();
+        if (lower.includes(q) && !seenNames.has(lower)) {
+          seenNames.add(lower);
+          const layerName =
+            feat.properties.layer || feat.properties.Layer || feat.properties.LAYER || "GIS";
+          results.push({
+            kind: "feature",
+            feature: feat,
+            label: name,
+            tag: layerName.replace("USN-", "").replace("Pithoragarh-", "").replace("-Boundary", ""),
+          });
+          if (results.length >= 10) break;
         }
       }
     }
-    return matches;
+
+    return results.slice(0, 8);
   }, [features, mapSearchQuery]);
 
-  // Pre-group features by layer case-insensitively for fast rendering lookups
   const featuresByLayer = useMemo(() => {
     const grouped: Record<string, GisFeature[]> = {};
     features.forEach((feat) => {
-      const layerName = 
-        feat.properties.layer || 
-        feat.properties.Layer || 
-        feat.properties.LAYER || 
+      const layerName =
+        feat.properties.layer ||
+        feat.properties.Layer ||
+        feat.properties.LAYER ||
         "General Feature";
       const key = layerName.toLowerCase();
-      if (!grouped[key]) {
-        grouped[key] = [];
-      }
+      if (!grouped[key]) grouped[key] = [];
       grouped[key].push(feat);
     });
     return grouped;
   }, [features]);
 
-  // 1. Initialize Map Instance (Only Once)
+  // 1. Initialize Leaflet Map
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    // Center on Pithoragarh, Uttarakhand, India (True center: 30.12, 80.38)
     const map = L.map(mapContainerRef.current, {
-      center: [30.12, 80.38],
+      center: [30.08, 80.32],
       zoom: 9,
-      zoomControl: false, // Custom position
-      preferCanvas: true, // Render vectors on canvas for ultimate performance
+      zoomControl: false,
+      preferCanvas: false,
+      fadeAnimation: false,
     });
 
-    L.control.zoom({ position: "topright" }).addTo(map);
+    // Dedicated top SVG pane for sharp, non-blocking measurement lines & polygons
+    const tilePane = map.getPane("tilePane");
+    if (tilePane) {
+      tilePane.style.zIndex = "200";
+      tilePane.style.opacity = "1";
+      tilePane.style.visibility = "visible";
+    }
+    const measurePane = map.createPane("measurePane");
+    measurePane.style.zIndex = "650";
+    measurePane.style.pointerEvents = "none";
+    measurePane.style.background = "transparent";
+    measureRendererRef.current = L.svg({ pane: "measurePane" });
+    measureGroupRef.current = L.featureGroup().addTo(map);
 
     L.control.scale({ position: "bottomleft", imperial: false }).addTo(map);
 
     mapInstanceRef.current = map;
     setZoomLevel(map.getZoom());
 
-    // Event listener for mousemove (show geographic coordinates)
+    const updateMeasurePreview = (cursorLatLng: L.LatLng | null) => {
+      const mode = measureModeRef.current;
+      const pts = measurePointsRef.current;
+      if (mode === "none" || pts.length === 0) return;
+
+      const committed = pts.map((p) => L.latLng(p.lat, p.lng));
+      const previewPts = cursorLatLng ? [...committed, cursorLatLng] : committed;
+
+      if (mode === "distance") {
+        if (previewLineRef.current) {
+          previewLineRef.current.setLatLngs(previewPts.length >= 2 ? previewPts : []);
+        }
+      } else if (mode === "area") {
+        if (previewPts.length >= 3) {
+          previewPolyRef.current?.setLatLngs(previewPts);
+          previewLineRef.current?.setLatLngs([]);
+        } else if (previewPts.length === 2) {
+          previewLineRef.current?.setLatLngs(previewPts);
+          previewPolyRef.current?.setLatLngs([]);
+        } else {
+          previewLineRef.current?.setLatLngs([]);
+          previewPolyRef.current?.setLatLngs([]);
+        }
+      }
+    };
+
     map.on("mousemove", (e: L.LeafletMouseEvent) => {
-      const latVal = Number(e.latlng.lat.toFixed(5));
-      const lngVal = Number(e.latlng.lng.toFixed(5));
+      const latVal = Number(e.latlng.lat.toFixed(4));
+      const lngVal = Number(e.latlng.lng.toFixed(4));
+      if (latRef.current) latRef.current.textContent = latVal.toFixed(4);
+      if (lngRef.current) lngRef.current.textContent = lngVal.toFixed(4);
+      if (measureModeRef.current !== "none" && measurePointsRef.current.length > 0) {
+        updateMeasurePreview(e.latlng);
+      }
+    });
 
-      if (latRef.current) latRef.current.textContent = latVal.toString();
-      if (lngRef.current) lngRef.current.textContent = lngVal.toString();
-
-      if (measureModeRef.current !== "none") {
-        setMouseCoords({
-          lat: latVal,
-          lng: lngVal,
-        });
+    map.on("mouseout", () => {
+      if (measureModeRef.current !== "none" && measurePointsRef.current.length > 0) {
+        updateMeasurePreview(null);
       }
     });
 
@@ -223,46 +241,137 @@ export default function MapComponent({
       setZoomLevel(map.getZoom());
     });
 
-    // Cleanup on unmount
+    const resizeObserver = new ResizeObserver(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize({ animate: false });
+      }
+    });
+    resizeObserver.observe(mapContainerRef.current);
+
     return () => {
+      resizeObserver.disconnect();
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
+      tileLayerRef.current = null;
+      geojsonLayersRef.current = {};
+      keyPlacesGroupRef.current = null;
+      selectionHighlightRef.current = null;
+      measureGroupRef.current = null;
+      measureRendererRef.current = null;
+      previewLineRef.current = null;
+      previewPolyRef.current = null;
     };
   }, []);
 
-  // 2. Update Basemap Tile Layer dynamically when activeBaseMap changes
+  // 2. Basemap Tile Layer
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
     }
-
-    const currentBase = baseMaps.find((b) => b.id === activeBaseMap);
+    const currentBase = baseMaps.find((b) => b.id === activeBaseMap) || baseMaps[0];
     if (currentBase) {
       const tile = L.tileLayer(currentBase.url, {
+        pane: "tilePane",
+        zIndex: 1,
         attribution: currentBase.attribution,
         maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenIdle: false,
       });
+
+      // Fallback individual failed tiles to Esri World Topo (or CartoDB Light) and ensure visibility
+      tile.on("tileerror", (ev: L.TileErrorEvent) => {
+        const img = ev.tile as HTMLImageElement | undefined;
+        const coords = ev.coords;
+        if (!img || !coords || img.dataset.fallbackApplied === "true") return;
+        img.dataset.fallbackApplied = "true";
+        img.addEventListener(
+          "load",
+          () => {
+            img.classList.add("leaflet-tile-loaded");
+            img.style.visibility = "visible";
+            img.style.opacity = "1";
+          },
+          { once: true }
+        );
+        const fallbackUrl =
+          currentBase.id === "light" || currentBase.id === "osm"
+            ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${coords.z}/${coords.y}/${coords.x}`
+            : `https://a.basemaps.cartocdn.com/light_all/${coords.z}/${coords.x}/${coords.y}.png`;
+        img.src = fallbackUrl;
+      });
+
       tile.addTo(map);
+      tile.bringToBack();
       tileLayerRef.current = tile;
     }
   }, [activeBaseMap, baseMaps]);
 
-  // 3. Populate and styling GIS layers from database
+  // 2.5 Subtle clickable markers for district towns when no DB features loaded (or selected)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (!keyPlacesGroupRef.current) {
+      keyPlacesGroupRef.current = L.featureGroup().addTo(map);
+    } else {
+      keyPlacesGroupRef.current.clearLayers();
+    }
+
+    if (features.length > 0 && !selectedKeyPlaceId) return;
+
+    KEY_PLACES.forEach((place) => {
+      const isSelected = selectedKeyPlaceId === place.id;
+      if (features.length > 0 && !isSelected) return;
+      const marker = L.circleMarker([place.lat, place.lng], {
+        radius: isSelected ? 6.5 : 4.5,
+        color: "#000000",
+        fillColor: isSelected ? "#1d4ed8" : "#475569",
+        weight: isSelected ? 2 : 1.2,
+        opacity: 1,
+        fillOpacity: 0.9,
+      });
+      marker.bindTooltip(
+        `<div style="font-size:10px;"><strong>${place.name}</strong><div style="color:#555;">Elev. ${place.elevation}</div></div>`,
+        { direction: "top", offset: [0, -6] }
+      );
+      marker.on("click", (e: L.LeafletMouseEvent) => {
+        if (measureModeRef.current !== "none") {
+          setMeasurePoints((prev) => [...prev, { lat: e.latlng.lat, lng: e.latlng.lng }]);
+          L.DomEvent.stopPropagation(e);
+          return;
+        }
+        onSelectKeyPlace?.(place);
+      });
+      marker.addTo(keyPlacesGroupRef.current!);
+    });
+  }, [features.length, selectedKeyPlaceId, onSelectKeyPlace]);
+
+  // Pan to selected Key Place
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !selectedKeyPlaceId) return;
+    const place = KEY_PLACES.find((p) => p.id === selectedKeyPlaceId);
+    if (place) {
+      map.setView([place.lat, place.lng], Math.max(map.getZoom(), 11), { animate: true });
+    }
+  }, [selectedKeyPlaceId]);
+
+  // 3. Render GIS vector layers
   const isInitialLoadRef = useRef<boolean>(true);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    // 1. Identify active visible layers in the state
-    const visibleLayerIds = new Set(layers.filter(l => l.visible).map(l => l.id));
+    const visibleLayerIds = new Set(layers.filter((l) => l.visible).map((l) => l.id));
 
-    // 2. Remove layers that are no longer visible
     Object.keys(geojsonLayersRef.current).forEach((layerId) => {
       if (!visibleLayerIds.has(layerId)) {
         map.removeLayer(geojsonLayersRef.current[layerId]);
@@ -270,188 +379,179 @@ export default function MapComponent({
       }
     });
 
-    // 3. Add or update visible layers
     layers.forEach((layerConf) => {
       if (!layerConf.visible) return;
-
       const existingLayer = geojsonLayersRef.current[layerConf.id];
 
       if (existingLayer) {
-        // Update styling of existing layer (if color, opacity, or weight changed)
         try {
           const isPolygon = layerConf.type === "polygon";
           existingLayer.setStyle({
             color: layerConf.color,
             fill: !isPolygon,
-            fillColor: isPolygon ? "transparent" : (layerConf.fillColor || layerConf.color),
+            fillColor: isPolygon ? "transparent" : layerConf.fillColor || layerConf.color,
             weight: layerConf.weight,
             opacity: layerConf.opacity,
-            fillOpacity: isPolygon ? 0 : (layerConf.fillOpacity * layerConf.opacity),
+            fillOpacity: isPolygon ? 0 : layerConf.fillOpacity * layerConf.opacity,
           });
-        } catch (styleErr) {
-          console.warn(`Could not update style for existing layer ${layerConf.name}:`, styleErr);
-        }
+        } catch {}
         return;
       }
 
-      // If the layer doesn't exist on the map yet, create it
       const rawLayerFeatures = featuresByLayer[layerConf.name.toLowerCase()] || [];
-      
-      // Filter out invalid/empty geometries to prevent Leaflet Canvas crashes
-      const layerFeatures = rawLayerFeatures.filter((feat) => {
-        if (!feat || !feat.geometry) return false;
-        const geom = feat.geometry;
-        if (!geom.type) return false;
-        if (!geom.coordinates) return false;
-        if (!Array.isArray(geom.coordinates)) return false;
-        if (geom.coordinates.length === 0) return false;
-        return true;
-      });
-
+      const layerFeatures = rawLayerFeatures.filter(
+        (feat) =>
+          feat?.geometry?.type &&
+          Array.isArray(feat.geometry.coordinates) &&
+          feat.geometry.coordinates.length > 0
+      );
       if (layerFeatures.length === 0) return;
 
-      // Group these into a single Leaflet GeoJSON layer
-      const geoJsonData: any = {
-        type: "FeatureCollection",
-        features: layerFeatures,
-      };
-
       try {
-        const geoJsonLayer = L.geoJSON(geoJsonData, {
-          interactive: measureMode === "none",
-          style: (feature: any) => {
-            const isPolygon = layerConf.type === "polygon";
-            return {
-              color: layerConf.color,
-              fill: !isPolygon,
-              fillColor: isPolygon ? "transparent" : (layerConf.fillColor || layerConf.color),
-              weight: layerConf.weight,
-              opacity: layerConf.opacity,
-              fillOpacity: isPolygon ? 0 : (layerConf.fillOpacity * layerConf.opacity),
-            };
-          },
-          pointToLayer: (feature: any, latlng: L.LatLng) => {
-            return L.circleMarker(latlng, {
-              radius: layerConf.name.toLowerCase().includes("village") ? 4.5 : 6,
-              color: "#ffffff",
-              fillColor: layerConf.color,
-              weight: 1.2,
-              opacity: 1,
-              fillOpacity: layerConf.opacity,
-            });
-          },
-          onEachFeature: (feature: any, layer: L.Layer) => {
-            // Binding standard tooltips / popups safely
-            const props = feature.properties || {};
-            const name = props.name || props.Name || props.village_name || props.Village_Name || "Unlabeled Feature";
-            
-            layer.bindTooltip(`
-              <div class="px-2 py-1 font-sans text-xs">
-                <strong class="text-indigo-900 block">${name}</strong>
-                <span class="text-[10px] text-slate-500 font-mono">${layerConf.name}</span>
-              </div>
-            `, { sticky: true, opacity: 0.9 });
+        const geoJsonLayer = L.geoJSON(
+          { type: "FeatureCollection", features: layerFeatures } as any,
+          {
+            interactive: true,
+            style: () => {
+              const isPolygon = layerConf.type === "polygon";
+              return {
+                color: layerConf.color,
+                fill: !isPolygon,
+                fillColor: isPolygon ? "transparent" : layerConf.fillColor || layerConf.color,
+                weight: layerConf.weight,
+                opacity: layerConf.opacity,
+                fillOpacity: isPolygon ? 0 : layerConf.fillOpacity * layerConf.opacity,
+              };
+            },
+            pointToLayer: (_f: any, latlng: L.LatLng) =>
+              L.circleMarker(latlng, {
+                radius: layerConf.name.toLowerCase().includes("village") ? 4.5 : 6,
+                color: "#ffffff",
+                fillColor: layerConf.color,
+                weight: 1.2,
+                opacity: 1,
+                fillOpacity: layerConf.opacity,
+              }),
+            onEachFeature: (feature: any, layer: L.Layer) => {
+              const props = feature.properties || {};
+              const name =
+                props.name ||
+                props.Name ||
+                props.village_name ||
+                props.Village_Name ||
+                "Unlabeled Feature";
 
-            // Mouse Hover styling
-            layer.on({
-              mouseover: () => {
-                setHoveredFeature(feature);
-                if (layer instanceof L.Path) {
+              layer.bindTooltip(
+                `<div style="font-size:10px;"><strong>${name}</strong><div style="color:#555;font-family:monospace;">${layerConf.name}</div></div>`,
+                { sticky: true, opacity: 0.95 }
+              );
+
+              layer.on({
+                mouseover: () => {
+                  if (measureModeRef.current !== "none") return;
+                  setHoveredFeature(feature);
+                  if (layer instanceof L.Path) {
+                    try {
+                      layer.setStyle({ weight: layerConf.weight + 1.5, color: "#1c4e8a" });
+                    } catch {}
+                  }
+                },
+                mouseout: () => {
+                  if (measureModeRef.current !== "none") return;
+                  setHoveredFeature(null);
                   try {
-                    layer.setStyle({
-                      weight: layerConf.weight + 1.5,
-                      color: "#eab308", // Golden cursor border highlight
-                    });
-                  } catch (e) {}
-                }
-              },
-              mouseout: () => {
-                setHoveredFeature(null);
-                if (geojsonLayersRef.current[layerConf.id]) {
-                  try {
-                    geojsonLayersRef.current[layerConf.id].resetStyle(layer);
-                  } catch (e) {}
-                }
-              },
-              click: (e: L.LeafletMouseEvent) => {
-                onFeatureSelect(feature);
-                setIsTableCollapsed(false);
-                L.DomEvent.stopPropagation(e);
-              },
-            });
-          },
-        });
+                    geojsonLayersRef.current[layerConf.id]?.resetStyle(layer);
+                  } catch {}
+                },
+                click: (e: L.LeafletMouseEvent) => {
+                  if (measureModeRef.current !== "none") {
+                    setMeasurePoints((prev) => [...prev, { lat: e.latlng.lat, lng: e.latlng.lng }]);
+                    L.DomEvent.stopPropagation(e);
+                    return;
+                  }
+                  onFeatureSelect(feature);
+                  setIsTableCollapsed(false);
+                  L.DomEvent.stopPropagation(e);
+                },
+              });
+            },
+          }
+        );
 
         geoJsonLayer.addTo(map);
         geojsonLayersRef.current[layerConf.id] = geoJsonLayer;
       } catch (err) {
-        console.error(`Error loading or adding layer ${layerConf.name} (${layerConf.id}):`, err);
+        console.error(`Error adding layer ${layerConf.name}:`, err);
       }
     });
 
-    // Make map bounds responsive to features loaded (ONLY ON INITIAL LOAD to avoid jarring auto-zooming on toggling checkboxes)
+    // Enforce consistent draw/click order regardless of toggle sequence:
+    // District boundary deepest -> other polygons -> linestrings -> points on top
+    const orderedActive = [...layers].filter((l) => l.visible && geojsonLayersRef.current[l.id]);
+    const polygonLayers = orderedActive.filter((l) => l.type === "polygon");
+    const lineLayers = orderedActive.filter((l) => l.type === "linestring");
+    const pointLayers = orderedActive.filter((l) => l.type === "point");
+
+    polygonLayers.forEach((l) => {
+      try {
+        geojsonLayersRef.current[l.id].bringToBack();
+      } catch {}
+    });
+    const districtLayer = polygonLayers.find((l) => {
+      const lower = l.name.toLowerCase();
+      return lower === "district-boundary" || lower === "district_boundary";
+    });
+    if (districtLayer) {
+      try {
+        geojsonLayersRef.current[districtLayer.id].bringToBack();
+      } catch {}
+    }
+    lineLayers.forEach((l) => {
+      try {
+        geojsonLayersRef.current[l.id].bringToFront();
+      } catch {}
+    });
+    pointLayers.forEach((l) => {
+      try {
+        geojsonLayersRef.current[l.id].bringToFront();
+      } catch {}
+    });
+
     if (features.length > 0 && isInitialLoadRef.current) {
       try {
         const activeGeoJsons = Object.values(geojsonLayersRef.current);
         if (activeGeoJsons.length > 0) {
-          const dummyGroup = new L.FeatureGroup(activeGeoJsons as L.Layer[]);
-          const bounds = dummyGroup.getBounds();
-          const size = map.getSize();
-          if (isBoundsValid(bounds) && size.x > 0 && size.y > 0) {
-            const calculatedZoom = map.getBoundsZoom(bounds, false, [30, 30]);
-            if (isFinite(calculatedZoom) && !isNaN(calculatedZoom)) {
-              map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
-              isInitialLoadRef.current = false; // Only run initial load once
-            } else {
-              const center = bounds.getCenter();
-              if (isLatLngValid(center)) {
-                map.setView(center, 10);
-                isInitialLoadRef.current = false;
-              }
-            }
+          const bounds = new L.FeatureGroup(activeGeoJsons as L.Layer[]).getBounds();
+          if (isBoundsValid(bounds) && map.getSize().x > 0) {
+            map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
+            isInitialLoadRef.current = false;
           }
         }
-      } catch (err) {
-        console.warn("Could not calculate bounds safely:", err);
-      }
+      } catch {}
     }
-  }, [features, layers, onFeatureSelect, setHoveredFeature, measureMode]);
+  }, [features, layers, featuresByLayer, onFeatureSelect, setHoveredFeature, setIsTableCollapsed]);
 
-  // 3.5 Zoom to specific layer when zoomToLayerName changes
+  // 3.5 Zoom to layer
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !zoomToLayerName) return;
 
     try {
-      const matchedLayerConf = layers.find(l => l.name === zoomToLayerName);
-      if (matchedLayerConf) {
-        // If the layer is not visible, turn it on!
-        if (!matchedLayerConf.visible) {
-          toggleLayer(matchedLayerConf.id);
-        }
-
-        // Wait a small timeout to let the state update and layer render, or calculate from features directly (safer and instant)
-        const layerFeatures = featuresByLayer[zoomToLayerName.toLowerCase()] || [];
-        if (layerFeatures.length > 0) {
-          const tempLayer = L.geoJSON({
-            type: "FeatureCollection",
-            features: layerFeatures
-          } as any);
-          const bounds = tempLayer.getBounds();
-          const size = map.getSize();
-          if (isBoundsValid(bounds) && size.x > 0 && size.y > 0) {
-            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: true });
-          }
+      const matched = layers.find((l) => l.name === zoomToLayerName);
+      if (matched && !matched.visible) toggleLayer(matched.id);
+      const layerFeatures = featuresByLayer[zoomToLayerName.toLowerCase()] || [];
+      if (layerFeatures.length > 0) {
+        const bounds = L.geoJSON({ type: "FeatureCollection", features: layerFeatures } as any).getBounds();
+        if (isBoundsValid(bounds) && map.getSize().x > 0) {
+          map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: true });
         }
       }
-    } catch (err) {
-      console.warn("Failed to zoom to layer safely:", err);
     } finally {
       clearZoomToLayer();
     }
   }, [zoomToLayerName, layers, featuresByLayer, clearZoomToLayer, toggleLayer]);
 
-  // 4. Handle Programmatic Highlighting when selectedFeature changes
+  // 4. Highlight selected feature
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -461,366 +561,365 @@ export default function MapComponent({
       selectionHighlightRef.current = null;
     }
 
-    if (!selectedFeature) {
-      setMapSearchQuery("");
-      return;
-    }
-
-    // Update spatial search input to match active selected element
-    const label = selectedFeature.properties.name || selectedFeature.properties.Name || selectedFeature.properties.village_name || selectedFeature.properties.Village_Name || "";
-    setMapSearchQuery(label);
+    if (!selectedFeature) return;
+    const label =
+      selectedFeature.properties.name ||
+      selectedFeature.properties.Name ||
+      selectedFeature.properties.village_name ||
+      selectedFeature.properties.Village_Name ||
+      "";
+    if (label) setMapSearchQuery(label);
 
     try {
-      // Find the geometry and create a high contrast flashing highlight above it
+      const geomType = (selectedFeature.geometry?.type || "").toLowerCase();
+      const isPolygonSelection = geomType.includes("polygon");
       const highlightLayer = L.geoJSON(selectedFeature as any, {
+        interactive: false,
         style: {
-          color: "#dc2626", // Deep Red
-          fillColor: "#fecaca",
+          color: "#b91c1c",
+          fill: !isPolygonSelection,
+          fillColor: isPolygonSelection ? "transparent" : "#fecaca",
           weight: 4,
           opacity: 1,
-          fillOpacity: 0.5,
+          fillOpacity: isPolygonSelection ? 0 : 0.35,
+          interactive: false,
         },
-        pointToLayer: (feature: any, latlng: L.LatLng) => {
-          return L.circle(latlng, {
-            radius: 80, // larger indicator circle
-            color: "#dc2626",
+        pointToLayer: (_f: any, latlng: L.LatLng) =>
+          L.circle(latlng, {
+            radius: 80,
+            color: "#b91c1c",
             fillColor: "#ef4444",
             weight: 3,
             fillOpacity: 0.4,
-          });
-        },
+            interactive: false,
+          }),
       });
-
       highlightLayer.addTo(map);
+      if (isPolygonSelection) {
+        highlightLayer.bringToBack();
+      }
       selectionHighlightRef.current = highlightLayer;
 
-      // Pan to selected item safely
       const bounds = highlightLayer.getBounds();
-      const size = map.getSize();
-      if (isBoundsValid(bounds) && size.x > 0 && size.y > 0) {
-        const center = bounds.getCenter();
-        if (isLatLngValid(center)) {
-          if (selectedFeature.geometry.type === "Point") {
-            const currentZoom = map.getZoom();
-            const targetZoom = isFinite(currentZoom) && !isNaN(currentZoom) ? Math.max(currentZoom, 12) : 12;
-            map.setView(center, targetZoom, { animate: true });
-          } else {
-            const calculatedZoom = map.getBoundsZoom(bounds, false, [100, 100]);
-            if (isFinite(calculatedZoom) && !isNaN(calculatedZoom)) {
-              map.fitBounds(bounds, { padding: [100, 100], maxZoom: 13, animate: true });
-            } else {
-              map.setView(center, 12, { animate: true });
-            }
-          }
+      if (isBoundsValid(bounds) && map.getSize().x > 0) {
+        if (selectedFeature.geometry.type === "Point") {
+          map.setView(bounds.getCenter(), Math.max(map.getZoom(), 12), { animate: true });
+        } else {
+          map.fitBounds(bounds, { padding: [100, 100], maxZoom: 13, animate: true });
         }
       }
-    } catch (err) {
-      console.warn("Failed to highlight feature safely:", err);
-    }
+    } catch {}
   }, [selectedFeature]);
 
-  // 4.1 Render active measurement polylines/polygons/points
+  // 4.1 Measurement graphics (rendered on dedicated SVG measurePane above all layers)
+  // Live rubber-band preview updates via refs on mousemove to prevent tearing down layers or stalling tiles
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    // Create the measurement group if it doesn't exist
     if (!measureGroupRef.current) {
       measureGroupRef.current = L.featureGroup().addTo(map);
     } else {
       measureGroupRef.current.clearLayers();
     }
+    previewLineRef.current = null;
+    previewPolyRef.current = null;
+
+    if (!measureRendererRef.current) {
+      const pane = map.getPane("measurePane") || map.createPane("measurePane");
+      pane.style.zIndex = "650";
+      pane.style.pointerEvents = "none";
+      pane.style.background = "transparent";
+      measureRendererRef.current = L.svg({ pane: "measurePane" });
+    }
 
     const group = measureGroupRef.current;
+    const renderer = measureRendererRef.current;
     if (measureMode === "none") return;
 
     const latlngs = measurePoints.map((p) => L.latLng(p.lat, p.lng));
+    if (latlngs.length === 0) return;
 
-    // 1. Draw connecting line segments/polygons
-    if (latlngs.length > 0) {
-      if (measureMode === "distance") {
-        // Draw polyline
-        const polylinePoints = [...latlngs];
-        if (mouseCoords) {
-          polylinePoints.push(L.latLng(mouseCoords.lat, mouseCoords.lng));
-        }
-        
-        if (polylinePoints.length >= 2) {
-          L.polyline(polylinePoints, {
-            color: "#e11d48", // rose-600
-            dashArray: "6, 8",
-            weight: 3.5,
-            opacity: 0.9,
-          }).addTo(group);
-        }
-      } else if (measureMode === "area") {
-        // Draw polygon
-        const polygonPoints = [...latlngs];
-        if (mouseCoords) {
-          polygonPoints.push(L.latLng(mouseCoords.lat, mouseCoords.lng));
-        }
-        
-        if (polygonPoints.length >= 2) {
-          L.polygon(polygonPoints, {
-            color: "#059669", // emerald-600
-            fillColor: "#10b981", // emerald-500
-            fillOpacity: 0.25,
-            dashArray: "6, 8",
-            weight: 3.5,
-            opacity: 0.9,
-          }).addTo(group);
-        }
-      }
+    if (measureMode === "distance") {
+      previewLineRef.current = L.polyline(latlngs.length >= 2 ? latlngs : [], {
+        renderer,
+        pane: "measurePane",
+        color: "#dc2626",
+        dashArray: "8, 6",
+        weight: 3,
+        opacity: 0.95,
+        interactive: false,
+      }).addTo(group);
+    } else if (measureMode === "area") {
+      previewLineRef.current = L.polyline(latlngs.length === 2 ? latlngs : [], {
+        renderer,
+        pane: "measurePane",
+        color: "#15803d",
+        dashArray: "8, 6",
+        weight: 3,
+        opacity: 0.95,
+        interactive: false,
+      }).addTo(group);
 
-      // 2. Add markers at each vertex with custom numbered tooltips
-      latlngs.forEach((latlng, idx) => {
-        const marker = L.circleMarker(latlng, {
-          radius: 7,
-          color: "#ffffff",
-          fillColor: measureMode === "distance" ? "#e11d48" : "#059669",
-          weight: 2,
-          opacity: 1,
-          fillOpacity: 1,
-        }).addTo(group);
-
-        // Bind informative tooltips/labels
-        let tooltipText = "";
-        if (measureMode === "distance") {
-          if (idx === 0) {
-            tooltipText = "<b>Start</b>";
-          } else {
-            // Find haversine distance up to this point
-            let subDistance = 0;
-            for (let i = 0; i < idx; i++) {
-              subDistance += latlngs[i].distanceTo(latlngs[i + 1]);
-            }
-            const displayDist = subDistance < 1000 
-              ? `${subDistance.toFixed(1)} m`
-              : `${(subDistance / 1000).toFixed(2)} km`;
-            
-            tooltipText = `<b>Pt ${idx + 1}:</b> +${displayDist}`;
-          }
-        } else {
-          tooltipText = `<b>Vertex ${idx + 1}</b>`;
-        }
-
-        marker.bindTooltip(tooltipText, {
-          permanent: true,
-          direction: "top",
-          className: "bg-white text-slate-800 font-sans text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 shadow-sm select-none",
-          offset: [0, -5],
-        });
-      });
-
-      // 3. For Area, draw a dynamic center metric tooltip if we have at least 3 points
-      if (measureMode === "area" && latlngs.length >= 3) {
-        // Flat planar centroid calculation
-        let totalLat = 0;
-        let totalLng = 0;
-        latlngs.forEach((ll) => {
-          totalLat += ll.lat;
-          totalLng += ll.lng;
-        });
-        const centroid = L.latLng(totalLat / latlngs.length, totalLng / latlngs.length);
-
-        // Compute area using the formula
-        let avgLat = 0;
-        latlngs.forEach(ll => avgLat += ll.lat);
-        const refLat = (avgLat / latlngs.length) * Math.PI / 180;
-        
-        const R = 6371000;
-        const projected = latlngs.map(ll => {
-          const x = ll.lng * Math.PI / 180 * R * Math.cos(refLat);
-          const y = ll.lat * Math.PI / 180 * R;
-          return { x, y };
-        });
-        
-        // Shoelace
-        let area = 0;
-        const n = projected.length;
-        for (let i = 0; i < n; i++) {
-          const j = (i + 1) % n;
-          area += projected[i].x * projected[j].y;
-          area -= projected[j].x * projected[i].y;
-        }
-        const areaSqMeters = Math.abs(area) / 2;
-        const displayArea = areaSqMeters < 100000
-          ? `${areaSqMeters.toFixed(1)} m²`
-          : `${(areaSqMeters / 1000000).toFixed(2)} km²`;
-
-        // Render central area overlay
-        L.marker(centroid, {
-          icon: L.divIcon({
-            className: "bg-transparent border-0 flex items-center justify-center pointer-events-none",
-            html: `
-              <div class="bg-emerald-950/90 text-emerald-100 font-sans text-[10px] font-bold py-1 px-2 rounded border border-emerald-500 shadow-md whitespace-nowrap min-w-0 select-none">
-                📐 Area: ${displayArea}
-              </div>
-            `,
-            iconSize: [120, 24],
-          }),
-        }).addTo(group);
-      }
+      previewPolyRef.current = L.polygon(latlngs.length >= 3 ? latlngs : [], {
+        renderer,
+        pane: "measurePane",
+        color: "#15803d",
+        fill: true,
+        fillColor: "#16a34a",
+        fillOpacity: 0.25,
+        dashArray: "8, 6",
+        weight: 3,
+        opacity: 0.95,
+        interactive: false,
+      }).addTo(group);
     }
-  }, [measurePoints, measureMode, mouseCoords]);
 
-  // 4.2 Listener for adding measurement points on map click
+    latlngs.forEach((latlng, idx) => {
+      const marker = L.circleMarker(latlng, {
+        renderer,
+        pane: "measurePane",
+        radius: 6,
+        color: "#000000",
+        fillColor: measureMode === "distance" ? "#dc2626" : "#15803d",
+        weight: 1.5,
+        opacity: 1,
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(group);
+
+      let label = `Vertex ${idx + 1}`;
+      if (measureMode === "distance") {
+        if (idx === 0) label = "Start";
+        else {
+          let sub = 0;
+          for (let i = 0; i < idx; i++) sub += latlngs[i].distanceTo(latlngs[i + 1]);
+          label = `Pt ${idx + 1}: ${sub < 1000 ? `${sub.toFixed(0)} m` : `${(sub / 1000).toFixed(2)} km`}`;
+        }
+      }
+      marker.bindTooltip(`<strong>${label}</strong>`, {
+        permanent: true,
+        direction: "top",
+        offset: [0, -6],
+      });
+    });
+
+    if (measureMode === "area" && latlngs.length >= 3) {
+      const avgLat = latlngs.reduce((s, ll) => s + ll.lat, 0) / latlngs.length;
+      const avgLng = latlngs.reduce((s, ll) => s + ll.lng, 0) / latlngs.length;
+      const refLat = (avgLat * Math.PI) / 180;
+      const R = 6371000;
+      const projected = latlngs.map((ll) => ({
+        x: ((ll.lng * Math.PI) / 180) * R * Math.cos(refLat),
+        y: ((ll.lat * Math.PI) / 180) * R,
+      }));
+      let area = 0;
+      for (let i = 0; i < projected.length; i++) {
+        const j = (i + 1) % projected.length;
+        area += projected[i].x * projected[j].y - projected[j].x * projected[i].y;
+      }
+      const sqM = Math.abs(area) / 2;
+      const displayArea = sqM < 100000 ? `${sqM.toFixed(1)} m²` : `${(sqM / 1000000).toFixed(2)} km²`;
+      L.marker([avgLat, avgLng], {
+        pane: "measurePane",
+        interactive: false,
+        icon: L.divIcon({
+          className: "bg-transparent border-0 pointer-events-none",
+          html: `<div style="background:#1c4e8a;color:#ffffff;border:1px solid #ffffff;box-shadow:1px 1px 2px #000;padding:2px 6px;font-size:10px;font-weight:700;white-space:nowrap;font-family:'Courier New',monospace;">Area: ${displayArea}</div>`,
+          iconSize: [120, 22],
+          iconAnchor: [60, 11],
+        }),
+      }).addTo(group);
+    }
+  }, [measurePoints, measureMode]);
+
+  // 4.2 Map click for measurement
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-
     const handleMapClick = (e: L.LeafletMouseEvent) => {
       if (measureMode === "none") return;
-      
-      const newPoint = { lat: e.latlng.lat, lng: e.latlng.lng };
-      setMeasurePoints((prev) => [...prev, newPoint]);
+      setMeasurePoints((prev) => [...prev, { lat: e.latlng.lat, lng: e.latlng.lng }]);
     };
-
     map.on("click", handleMapClick);
     return () => {
       map.off("click", handleMapClick);
     };
   }, [measureMode, setMeasurePoints]);
 
-  // 5. Invalidate map layout size dynamically on container state toggles
+  // 5. Invalidate map size when panes toggle
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    
-    // Invalidate immediately
     map.invalidateSize();
-    
-    // Invalidate size once transitions wrap up
-    const timer = setTimeout(() => {
-      map.invalidateSize({ animate: true });
-    }, 320);
-
+    const timer = setTimeout(() => map.invalidateSize(), 180);
     return () => clearTimeout(timer);
   }, [isTableCollapsed, isSidebarCollapsed]);
 
-  // Map Controls: Pan to Pithoragarh bounds safely
-  const handleZoomToDistrict = () => {
+  const handleZoomToDistrict = useCallback(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-
     try {
       const activeGeoJsons = Object.values(geojsonLayersRef.current);
       if (activeGeoJsons.length > 0) {
-        const group = new L.FeatureGroup(activeGeoJsons as L.Layer[]);
-        const bounds = group.getBounds();
-        const size = map.getSize();
-        if (isBoundsValid(bounds) && size.x > 0 && size.y > 0) {
-          const calculatedZoom = map.getBoundsZoom(bounds, false, [40, 40]);
-          if (isFinite(calculatedZoom) && !isNaN(calculatedZoom)) {
-            map.fitBounds(bounds, { padding: [40, 40], animate: true });
-            return;
-          }
+        const bounds = new L.FeatureGroup(activeGeoJsons as L.Layer[]).getBounds();
+        if (isBoundsValid(bounds) && map.getSize().x > 0) {
+          map.fitBounds(bounds, { padding: [40, 40], animate: true });
+          return;
         }
       }
-    } catch (e) {
-      console.warn("handleZoomToDistrict fitBounds error", e);
-    }
+    } catch {}
+    map.setView([30.08, 80.32], 9, { animate: true });
+  }, []);
 
-    // Fallback static center of Pithoragarh
-    map.setView([30.12, 80.38], 9, { animate: true });
+  useEffect(() => {
+    if (fitExtentTrigger > 0) handleZoomToDistrict();
+  }, [fitExtentTrigger, handleZoomToDistrict]);
+
+  const handleSearchSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (searchSuggestions.length === 0) return;
+    const first = searchSuggestions[0];
+    setMapSearchQuery(first.label);
+    setShowMapSuggestions(false);
+    if (first.kind === "place") {
+      onSelectKeyPlace?.(first.place);
+      setIsTableCollapsed(false);
+    } else {
+      onFeatureSelect(first.feature);
+      setIsTableCollapsed(false);
+    }
   };
 
   return (
-    <div className="relative flex-1 bg-slate-100 flex flex-col h-full min-w-0">
-      {/* Map Element */}
-      <div id="gis-map" ref={mapContainerRef} className={`flex-1 w-full h-full z-0 pointer-events-auto ${measureMode !== "none" ? "cursor-crosshair" : ""}`} />
+    <div className="relative flex-1 flex flex-col min-w-0 min-h-0 gis-sunken p-0 overflow-hidden">
+      <div
+        id="gis-map"
+        ref={mapContainerRef}
+        className={`flex-1 w-full h-full z-0 ${measureMode !== "none" ? "cursor-crosshair" : ""}`}
+      />
 
-      {/* Floating Coordinate Status Bar */}
-      <div className="absolute bottom-4 left-4 z-[1000] bg-white/90 dark:bg-slate-900/90 backdrop-blur border border-slate-200 dark:border-slate-800 shadow-sm px-3 py-1.5 rounded-md flex items-center gap-4 text-xs font-mono text-slate-600 dark:text-slate-300">
-        <div className="flex items-center gap-1.5">
-          <Move className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
-          <span>X (Lng): <strong ref={lngRef} className="text-slate-800 dark:text-slate-100">---</strong></span>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
-          <span>Y (Lat): <strong ref={latRef} className="text-slate-800 dark:text-slate-100">---</strong></span>
-        </div>
-        <div className="h-3 w-px bg-slate-200 dark:bg-slate-800" />
-        <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-          Zoom: <span className="text-indigo-600 dark:text-indigo-400">{zoomLevel}</span>
-        </div>
-      </div>
-
-      {/* Map Action Overlay Button */}
-      <div className="absolute top-4 right-14 z-[1000] flex items-center gap-2">
-        <button
-          onClick={handleZoomToDistrict}
-          title="Zoom to Full District Extent"
-          className="p-2.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg shadow-sm font-semibold text-xs flex items-center justify-center gap-1.5 transition-all duration-150 cursor-pointer"
-        >
-          <Maximize2 className="w-4 h-4" />
-          <span className="hidden sm:inline">Fit District Extent</span>
-        </button>
-      </div>
-
-      {/* Floating Spatial Search Bar */}
-      <div className="absolute top-4 left-4 z-[1001] w-80 font-sans">
-        <div className="relative flex items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-lg shadow-md transition-shadow duration-200 focus-within:shadow-lg focus-within:border-indigo-400 dark:focus-within:border-indigo-500">
-          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
-          <input
-            type="text"
-            className="w-full text-xs pl-9 pr-8 py-2.5 bg-transparent rounded-lg text-slate-700 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 font-semibold focus:outline-none"
-            placeholder="Search villages / boundaries..."
-            value={mapSearchQuery}
-            onChange={(e) => {
-              setMapSearchQuery(e.target.value);
-              setShowMapSuggestions(e.target.value.length > 0);
-            }}
-            onFocus={() => {
-              if (mapSearchQuery.length > 0) {
-                setShowMapSuggestions(true);
-              }
-            }}
-          />
-          {mapSearchQuery ? (
-            <button
-              onClick={() => {
-                setMapSearchQuery("");
-                setShowMapSuggestions(false);
+      {/* Top-Left Floating Classic Search Bar */}
+      <form
+        onSubmit={handleSearchSubmit}
+        className="absolute top-2.5 left-2.5 z-[1001] w-[min(300px,calc(100%-175px))]"
+      >
+        <div className="gis-raised p-1 flex items-center gap-1 shadow-sm">
+          <div className="relative flex-1 flex items-center gis-sunken bg-[var(--gis-well)]">
+            <Search className="w-3.5 h-3.5 text-[var(--gis-ink-muted)] absolute left-2 pointer-events-none" />
+            <input
+              type="text"
+              className="w-full text-[11px] pl-7 pr-6 py-1 bg-transparent text-[var(--gis-ink)] placeholder:text-[var(--gis-ink-muted)] focus:outline-none"
+              placeholder="Search villages/boundaries..."
+              value={mapSearchQuery}
+              onChange={(e) => {
+                setMapSearchQuery(e.target.value);
+                setShowMapSuggestions(e.target.value.trim().length > 0);
               }}
-              className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <span className="absolute right-3 text-[9px] font-bold text-slate-300 dark:text-slate-600 pointer-events-none tracking-widest font-mono select-none">GIS</span>
-          )}
+              onFocus={() => {
+                if (mapSearchQuery.trim().length > 0) setShowMapSuggestions(true);
+              }}
+            />
+            {mapSearchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMapSearchQuery("");
+                  setShowMapSuggestions(false);
+                }}
+                className="absolute right-1 p-0.5 text-[var(--gis-ink-muted)] hover:text-[var(--gis-ink)] cursor-pointer"
+                title="Clear search"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            className="gis-btn w-7 h-[24px] flex items-center justify-center shrink-0"
+            title="Locate match"
+          >
+            <LocateFixed className="w-3.5 h-3.5 text-[var(--gis-ink-muted)]" />
+          </button>
         </div>
 
-        {/* Suggestion Dropdown Panel */}
-        {showMapSuggestions && filteredSearchFeatures.length > 0 && (
-          <div className="absolute left-0 right-0 mt-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl overflow-hidden max-h-60 overflow-y-auto z-[1002] divide-y divide-slate-100 dark:divide-slate-800">
-            {filteredSearchFeatures.map((feat) => {
-              const name = feat.properties.name || feat.properties.Name || feat.properties.village_name || feat.properties.Village_Name || "Unlabeled";
-              const layerName = feat.properties.layer || feat.properties.Layer || feat.properties.LAYER || "Boundary";
-              
+        {showMapSuggestions && searchSuggestions.length > 0 && (
+          <div className="gis-panel mt-0.5 max-h-56 overflow-y-auto gis-scroll bg-[var(--gis-well)] shadow-md">
+            {searchSuggestions.map((item) => {
+              const key = item.kind === "place" ? item.place.id : item.feature.id;
               return (
                 <button
-                  key={feat.id}
+                  key={key}
+                  type="button"
                   onClick={() => {
-                    setMapSearchQuery(name);
+                    setMapSearchQuery(item.label);
                     setShowMapSuggestions(false);
-                    onFeatureSelect(feat);
+                    if (item.kind === "place") onSelectKeyPlace?.(item.place);
+                    else onFeatureSelect(item.feature);
                     setIsTableCollapsed(false);
                   }}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50/70 dark:hover:bg-slate-800 active:bg-indigo-100 dark:active:bg-slate-700 text-xs text-slate-700 dark:text-slate-200 font-medium transition-colors flex items-center justify-between gap-1 border-none bg-transparent cursor-pointer"
+                  className="w-full text-left px-2.5 py-1.5 text-[11px] text-[var(--gis-ink)] hover:bg-[var(--gis-menu-hover)] hover:text-[var(--gis-menu-hover-ink)] flex items-center justify-between gap-2 border-b border-[var(--gis-grid)] last:border-b-0 cursor-pointer"
                 >
-                  <span className="flex items-center gap-2 truncate">
-                    <MapPin className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                    <span className="truncate text-slate-800 dark:text-slate-100 font-semibold">{name}</span>
+                  <span className="flex items-center gap-1.5 truncate">
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span className="truncate font-semibold">{item.label}</span>
                   </span>
-                  <span className="text-[9px] uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-400 font-bold px-1.5 py-0.5 rounded font-mono shrink-0">
-                    {layerName.replace("USN-", "").replace("Pithoragarh-", "").replace("-Boundary", "")}
+                  <span className="text-[9px] font-mono uppercase opacity-75 shrink-0">
+                    {item.tag}
                   </span>
                 </button>
               );
             })}
           </div>
         )}
+      </form>
+
+      {/* Top-Right Fit District Extent + Classic Zoom Stack */}
+      <div className="absolute top-2.5 right-2.5 z-[1001] flex items-start gap-1.5">
+        <button
+          type="button"
+          onClick={handleZoomToDistrict}
+          title="Zoom to Full District Extent"
+          className="gis-btn h-[28px] px-2.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Fit District Extent</span>
+        </button>
+
+        <div className="flex flex-col gis-raised p-[1px] shadow-sm">
+          <button
+            type="button"
+            onClick={() => mapInstanceRef.current?.zoomIn()}
+            className="gis-btn w-[26px] h-[24px] flex items-center justify-center rounded-none"
+            title="Zoom in"
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+          </button>
+          <button
+            type="button"
+            onClick={() => mapInstanceRef.current?.zoomOut()}
+            className="gis-btn w-[26px] h-[24px] flex items-center justify-center rounded-none"
+            title="Zoom out"
+          >
+            <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom-Left Coordinate Status Bar */}
+      <div className="absolute bottom-7 left-2.5 z-[1000] gis-raised px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-mono tabular-nums text-[var(--gis-ink)] shadow-sm">
+        <Move className="w-3 h-3 text-[var(--gis-ink-muted)] shrink-0" />
+        <span>
+          X (Lng): <strong ref={lngRef}>80.3200</strong>
+        </span>
+        <span className="text-[var(--gis-shadow)]">|</span>
+        <span>
+          Y (Lat): <strong ref={latRef}>30.0800</strong>
+        </span>
+        <span className="text-[var(--gis-shadow)]">|</span>
+        <span>
+          Zoom: <strong>{zoomLevel}</strong>
+        </span>
       </div>
     </div>
   );

@@ -43,24 +43,61 @@ function projectCoordinates(coordinates: any): any {
 const app = express();
 const PORT = 3000;
 
-const MONGODB_URI = process.env.MONGODB_URI;
-const MONGODB_DB = process.env.MONGODB_DB;
-const MONGODB_COLLECTION = process.env.MONGODB_COLLECTION;
+const sanitizeEnv = (value?: string) =>
+  (value ?? "").trim().replace(/^["']|["']$/g, "").trim();
+
+const MONGODB_URI = sanitizeEnv(process.env.MONGODB_URI);
+const MONGODB_DB = sanitizeEnv(process.env.MONGODB_DB);
+const MONGODB_COLLECTION = sanitizeEnv(process.env.MONGODB_COLLECTION);
+
+const hasValidMongoScheme = /^mongodb(\+srv)?:\/\/.+/i.test(MONGODB_URI);
+const isMongoConfigured = Boolean(hasValidMongoScheme && MONGODB_DB && MONGODB_COLLECTION);
 
 let mongoClient: MongoClient | null = null;
+let mongoOfflineWarningLogged = false;
 
 async function getMongoClient() {
+  if (!isMongoConfigured) {
+    if (!mongoOfflineWarningLogged) {
+      if (MONGODB_URI && !hasValidMongoScheme) {
+        console.warn("[AI Studio] MONGODB_URI is missing a valid mongodb:// or mongodb+srv:// scheme — running in offline mode with empty dataset.");
+      } else {
+        console.warn("[AI Studio] MongoDB env vars not configured — running in offline mode with empty dataset.");
+      }
+      mongoOfflineWarningLogged = true;
+    }
+    throw new Error("MongoDB is not configured");
+  }
   if (!mongoClient) {
     try {
-      mongoClient = new MongoClient(MONGODB_URI);
-      await mongoClient.connect();
+      const client = new MongoClient(MONGODB_URI, {
+        serverSelectionTimeoutMS: 3000,
+        connectTimeoutMS: 3000,
+      });
+      await client.connect();
+      mongoClient = client;
       console.log("Connected to MongoDB Atlas successfully.");
     } catch (error) {
-      console.error("MongoDB Connection Error:", error);
+      mongoClient = null;
+      console.warn("[AI Studio] MongoDB connection unavailable — using offline empty dataset:", error instanceof Error ? error.message : String(error));
       throw error;
     }
   }
   return mongoClient;
+}
+
+function buildEmptyFeaturesCache() {
+  const jsonString = JSON.stringify({
+    success: true,
+    count: 0,
+    features: [],
+    offline: true
+  });
+  return {
+    gzip: zlib.gzipSync(jsonString),
+    count: 0,
+    offline: true
+  };
 }
 
 // Enable JSON parser
@@ -68,10 +105,23 @@ app.use(express.json());
 
 // API: Debug MongoDB schema
 app.get("/api/debug", async (req, res) => {
+  if (!isMongoConfigured) {
+    return res.json({
+      success: true,
+      totalCount: 0,
+      sample: [],
+      detectedLayers: {
+        propertiesLayer: [],
+        properties_capLayer: [],
+        rootLayer: []
+      },
+      offline: true
+    });
+  }
   try {
     const client = await getMongoClient();
-    const db = client.db(MONGODB_DB);
-    const collection = db.collection(MONGODB_COLLECTION);
+    const db = client.db(MONGODB_DB!);
+    const collection = db.collection(MONGODB_COLLECTION!);
     
     // Get total document count
     const totalCount = await collection.countDocuments();
@@ -95,9 +145,17 @@ app.get("/api/debug", async (req, res) => {
       }
     });
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || String(error)
+    console.warn("[AI Studio] Database offline — returning mock empty debug response:", error.message || error);
+    res.json({
+      success: true,
+      totalCount: 0,
+      sample: [],
+      detectedLayers: {
+        propertiesLayer: [],
+        properties_capLayer: [],
+        rootLayer: []
+      },
+      offline: true
     });
   }
 });
@@ -110,13 +168,21 @@ let lastCacheTime = 0;
 const CACHE_TTL = 30000; // 30 seconds TTL fallback
 
 async function fetchAndProcessFeatures(force = false) {
+  if (!isMongoConfigured) {
+    if (!mongoOfflineWarningLogged) {
+      console.warn("[AI Studio] MongoDB not configured — returning mock empty GIS dataset.");
+      mongoOfflineWarningLogged = true;
+    }
+    return buildEmptyFeaturesCache();
+  }
+
   const now = Date.now();
   let dbChanged = false;
   
   try {
     const client = await getMongoClient();
-    const db = client.db(MONGODB_DB);
-    const collection = db.collection(MONGODB_COLLECTION);
+    const db = client.db(MONGODB_DB!);
+    const collection = db.collection(MONGODB_COLLECTION!);
     
     // Quick, lightweight check to count the documents (layers) in the collection
     const currentDocCount = await collection.countDocuments().catch(() => 0);
@@ -125,7 +191,8 @@ async function fetchAndProcessFeatures(force = false) {
       console.log(`[Cache Invalidation] Database document count changed from ${cachedDocCount} to ${currentDocCount}. Forcing refresh.`);
     }
   } catch (err) {
-    console.error("Failed database pre-flight count for cache verification:", err);
+    console.warn("[AI Studio] Database offline — returning mock empty GIS dataset.");
+    return buildEmptyFeaturesCache();
   }
 
   if (cachedFeaturesResponse && !force && !dbChanged && (now - lastCacheTime < CACHE_TTL)) {
@@ -140,8 +207,8 @@ async function fetchAndProcessFeatures(force = false) {
   fetchPromise = (async () => {
     try {
       const client = await getMongoClient();
-      const db = client.db(MONGODB_DB);
-      const collection = db.collection(MONGODB_COLLECTION);
+      const db = client.db(MONGODB_DB!);
+      const collection = db.collection(MONGODB_COLLECTION!);
       
       console.log("Fetching GIS features from MongoDB Atlas via cursor to save memory...");
       const cursor = collection.find({});
@@ -272,9 +339,11 @@ async function fetchAndProcessFeatures(force = false) {
 }
 
 // Background pre-fetch on startup to warm up the cache
-fetchAndProcessFeatures().catch((err) => {
-  console.error("Failed background pre-fetch on startup:", err);
-});
+if (isMongoConfigured) {
+  fetchAndProcessFeatures().catch((err) => {
+    console.warn("Failed background pre-fetch on startup:", err?.message || err);
+  });
+}
 
 // API: Get all features
 app.get("/api/features", async (req, res) => {
@@ -296,68 +365,176 @@ app.get("/api/features", async (req, res) => {
       res.send(decompressed);
     }
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: error.message || String(error)
-    });
+    console.warn("[AI Studio] Database offline — returning mock empty features response:", error?.message || error);
+    const emptyCache = buildEmptyFeaturesCache();
+    const acceptEncoding = req.headers["accept-encoding"] || "";
+    if (acceptEncoding.includes("gzip")) {
+      res.set({
+        "Content-Encoding": "gzip",
+        "Content-Type": "application/json"
+      });
+      res.send(emptyCache.gzip);
+    } else {
+      res.set("Content-Type", "application/json");
+      res.send(zlib.gunzipSync(emptyCache.gzip));
+    }
   }
 });
 
-// API: Proxy Bhuvan tiles to bypass mixed content (HTTP over HTTPS) or self-signed cert blocks
+let bhuvanOfflineUntil = 0;
+
+interface CachedTile {
+  buffer: Buffer;
+  contentType: string;
+}
+
+const TILE_CACHE_LIMIT = 400;
+const tileMemoryCache = new Map<string, CachedTile>();
+
+function getCachedTile(key: string): CachedTile | undefined {
+  const entry = tileMemoryCache.get(key);
+  if (entry) {
+    // Refresh insertion order for basic LRU behavior
+    tileMemoryCache.delete(key);
+    tileMemoryCache.set(key, entry);
+  }
+  return entry;
+}
+
+function setCachedTile(key: string, value: CachedTile) {
+  if (tileMemoryCache.size >= TILE_CACHE_LIMIT) {
+    const oldestKey = tileMemoryCache.keys().next().value;
+    if (oldestKey) tileMemoryCache.delete(oldestKey);
+  }
+  tileMemoryCache.set(key, value);
+}
+
+const VALID_TILE_COORD = /^\d{1,7}$/;
+
+const TILE_PROVIDER_URLS: Record<string, (z: string, x: string, y: string) => string[]> = {
+  osm: (z, x, y) => [
+    `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`,
+    `https://a.basemaps.cartocdn.com/light_all/${z}/${x}/${y}.png`,
+  ],
+  light: (z, x, y) => [
+    `https://a.basemaps.cartocdn.com/light_all/${z}/${x}/${y}.png`,
+    `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${z}/${y}/${x}`,
+    `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+  ],
+  dark: (z, x, y) => [
+    `https://a.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
+    `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`,
+  ],
+  satellite: (z, x, y) => [
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`,
+  ],
+  terrain: (z, x, y) => [
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`,
+    `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+  ],
+  bhuvan: (z, x, y) => [
+    ...(Date.now() >= bhuvanOfflineUntil
+      ? [`http://bhuvan-vec1.nrsc.gov.in/bhuvan/gts/vector/${z}/${x}/${y}.png`]
+      : []),
+    `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`,
+  ],
+};
+
+async function fetchTileFromProvider(
+  provider: string,
+  z: string,
+  x: string,
+  y: string,
+  res: express.Response
+) {
+  if (!VALID_TILE_COORD.test(z) || !VALID_TILE_COORD.test(x) || !VALID_TILE_COORD.test(y)) {
+    return res.status(400).send("Invalid tile coordinates");
+  }
+  const urlBuilder = TILE_PROVIDER_URLS[provider];
+  if (!urlBuilder) {
+    return res.status(400).send("Unknown tile provider");
+  }
+
+  const cacheKey = `${provider}/${z}/${x}/${y}`;
+  const cached = getCachedTile(cacheKey);
+  if (cached) {
+    res.set("Content-Type", cached.contentType);
+    res.set("Cache-Control", "public, max-age=86400");
+    return res.send(cached.buffer);
+  }
+
+  const candidates = urlBuilder(z, x, y);
+  for (const url of candidates) {
+    const isBhuvan = url.includes("bhuvan-vec1.nrsc.gov.in");
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(isBhuvan ? 2000 : 5000),
+        headers: isBhuvan
+          ? {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              "Referer": "http://bhuvan.nrsc.gov.in/",
+              "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            }
+          : {
+              "User-Agent": "DistrictPithoragarhGIS/1.0 (+https://www.openstreetmap.org/)",
+              "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            },
+      });
+      if (response.ok) {
+        const arrayBuffer = await response.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+        const contentType = response.headers.get("content-type") || "image/png";
+        if (buffer.length > 0) {
+          setCachedTile(cacheKey, { buffer, contentType });
+          res.set("Content-Type", contentType);
+          res.set("Cache-Control", "public, max-age=86400");
+          return res.send(buffer);
+        }
+      }
+      if (isBhuvan) {
+        bhuvanOfflineUntil = Date.now() + 60_000;
+      }
+    } catch {
+      if (isBhuvan) {
+        bhuvanOfflineUntil = Date.now() + 60_000;
+      }
+    }
+  }
+
+  return res.status(502).send("Tile service unavailable");
+}
+
+// Unified same-origin tile proxy (prevents iframe/firewall/Referer blocks)
+app.get("/api/tiles/:provider/:z/:x/:y", async (req, res) => {
+  const { provider, z, x, y } = req.params;
+  return fetchTileFromProvider(provider, z, x, y, res);
+});
+
+// Legacy Bhuvan tile proxy route kept for compatibility
 app.get("/api/bhuvan-tiles/:z/:x/:y", async (req, res) => {
   const { z, x, y } = req.params;
-  
-  // Use http to bypass SSL issues, since we fetch on the server and return securely to the client
-  const bhuvanUrl = `http://bhuvan-vec1.nrsc.gov.in/bhuvan/gts/vector/${z}/${x}/${y}.png`;
-  
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000); // 4s timeout for quick failure/fallback
+  return fetchTileFromProvider("bhuvan", z, x, y, res);
+});
 
-    const response = await fetch(bhuvanUrl, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Referer": "http://bhuvan.nrsc.gov.in/",
-        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
-      }
-    });
-
-    clearTimeout(timeoutId);
-
-    if (response.ok) {
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      res.set("Content-Type", "image/png");
-      res.set("Cache-Control", "public, max-age=86400"); // Cache for 24 hours
-      return res.send(buffer);
+// Express error middleware to handle MongoDB offline errors gracefully
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (
+    err?.name === "MongoNetworkError" ||
+    err?.name === "MongoServerSelectionError" ||
+    err?.name === "MongoParseError" ||
+    err?.name === "MongooseError" ||
+    err?.message?.includes("buffering timed out")
+  ) {
+    console.warn("[AI Studio] Database offline — returning mock empty response");
+    if (req.method === "GET") {
+      return res.json(req.path.endsWith("s") || req.path.endsWith("s/") ? { success: true, count: 0, features: [], offline: true } : {});
     }
-    
-    // If Bhuvan tile server is down, fallback to OpenStreetMap
-    console.warn(`Bhuvan tile server returned status ${response.status}. Falling back to standard OSM tile.`);
-    const fallbackUrl = `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-    const fallbackResponse = await fetch(fallbackUrl);
-    if (fallbackResponse.ok) {
-      const fallbackArray = await fallbackResponse.arrayBuffer();
-      res.set("Content-Type", "image/png");
-      return res.send(Buffer.from(fallbackArray));
-    }
-    res.status(502).send("Tile service unavailable");
-  } catch (error) {
-    // Graceful fallback to OpenStreetMap on connection error, timeout, or lookup failure
-    try {
-      const fallbackUrl = `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-      const fallbackResponse = await fetch(fallbackUrl);
-      if (fallbackResponse.ok) {
-        const fallbackArray = await fallbackResponse.arrayBuffer();
-        res.set("Content-Type", "image/png");
-        return res.send(Buffer.from(fallbackArray));
-      }
-    } catch (e) {
-      // Ignore
-    }
-    res.status(502).send("Error fetching tile");
+    return res.status(503).json({ error: "Service temporarily unavailable (database offline)" });
   }
+  next(err);
 });
 
 async function startServer() {
