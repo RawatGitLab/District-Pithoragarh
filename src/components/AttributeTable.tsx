@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { GisFeature, LayerConfig } from "../types";
-import { Search, MapPin, Minimize2, Maximize2, AlertTriangle, BarChart3, ChevronDown, ChevronUp, Database, Wifi, Cpu, Activity, Table, RefreshCw } from "lucide-react";
+import { Search, MapPin, Minimize2, Maximize2, AlertTriangle, BarChart3, ChevronDown, ChevronUp, Database, Wifi, Cpu, Activity, Table, RefreshCw, Layers } from "lucide-react";
 
 interface AttributeTableProps {
   features: GisFeature[];
@@ -27,34 +27,57 @@ export default function AttributeTable({
   const [isFormCollapsed, setIsFormCollapsed] = useState<boolean>(true);
   const [isStatusCollapsed, setIsStatusCollapsed] = useState<boolean>(true);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [selectedLayerName, setSelectedLayerName] = useState<string | null>(null);
 
-  // Get active layers that have features
+  // Get active layers that have features along with their feature counts
+  const activeLayerCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    features.forEach((f) => {
+      const name = f.properties.layer || f.properties.Layer || f.properties.LAYER;
+      if (name) {
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+    });
+    return counts;
+  }, [features]);
+
   const activeLayersWithData = useMemo(() => {
-    return layers.filter(
-      (layer) =>
-        layer.visible &&
-        features.some(
-          (f) =>
-            f.properties.layer === layer.name ||
-            f.properties.Layer === layer.name ||
-            f.properties.LAYER === layer.name
-        )
-    );
-  }, [layers, features]);
+    return layers.filter((layer) => layer.visible && (activeLayerCounts.get(layer.name) || 0) > 0);
+  }, [layers, activeLayerCounts]);
 
-  // Determine current layer based on selected feature, or default to first active layer
+  // Sync active attribute layer when a feature is selected on the map
+  useEffect(() => {
+    if (!selectedFeature) return;
+    const featLayerName =
+      selectedFeature.properties.layer ||
+      selectedFeature.properties.Layer ||
+      selectedFeature.properties.LAYER;
+    if (featLayerName) {
+      setSelectedLayerName(featLayerName);
+    }
+  }, [selectedFeature]);
+
+  // Clear stale selection if the chosen layer is no longer active
+  useEffect(() => {
+    if (
+      selectedLayerName &&
+      !activeLayersWithData.some((l) => l.name === selectedLayerName)
+    ) {
+      setSelectedLayerName(activeLayersWithData[0]?.name ?? null);
+    }
+  }, [activeLayersWithData, selectedLayerName]);
+
+  // Determine current layer based on explicit selection, or default to first active layer
   const currentLayer = useMemo(() => {
     if (activeLayersWithData.length === 0) return null;
-    
-    if (selectedFeature) {
-        const featLayerName = selectedFeature.properties.layer ||
-                              selectedFeature.properties.Layer ||
-                              selectedFeature.properties.LAYER;
-        const matched = activeLayersWithData.find((l) => l.name === featLayerName);
-        if (matched) return matched;
+
+    if (selectedLayerName) {
+      const matched = activeLayersWithData.find((l) => l.name === selectedLayerName);
+      if (matched) return matched;
     }
+
     return activeLayersWithData[0];
-  }, [activeLayersWithData, selectedFeature]);
+  }, [activeLayersWithData, selectedLayerName]);
 
   // Get all features for the current selected layer
   const layerFeatures = useMemo(() => {
@@ -246,12 +269,58 @@ export default function AttributeTable({
         )}
       </div>
 
+      {/* Active Layers Switcher Bar */}
+      <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-2 shrink-0">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+            <Layers className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
+            Active Layers ({activeLayersWithData.length})
+          </span>
+        </div>
+        {activeLayersWithData.length === 0 ? (
+          <p className="text-[10px] text-slate-400 dark:text-slate-500">
+            No active layers to display.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+            {activeLayersWithData.map((layer) => {
+              const isActive = currentLayer?.id === layer.id;
+              const count = activeLayerCounts.get(layer.name) || 0;
+              return (
+                <button
+                  key={layer.id}
+                  type="button"
+                  onClick={() => setSelectedLayerName(layer.name)}
+                  title={`Load attributes for ${layer.name} (${count} features)`}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer max-w-full ${
+                    isActive
+                      ? "bg-indigo-600 text-white border-indigo-600 shadow-sm dark:bg-indigo-500 dark:border-indigo-500"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700 dark:hover:text-indigo-300 dark:hover:border-indigo-500/60"
+                  }`}
+                >
+                  <span className="truncate">{layer.name}</span>
+                  <span
+                    className={`text-[9px] font-mono px-1 py-0.5 rounded shrink-0 ${
+                      isActive
+                        ? "bg-indigo-700/60 text-indigo-50 dark:bg-indigo-600/70"
+                        : "bg-slate-100 text-slate-500 dark:bg-slate-900 dark:text-slate-400"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Stats Counter Bar */}
       {currentLayer && (
         <div className="px-4 py-2 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex justify-between text-[11px] items-center text-slate-500 dark:text-slate-400 font-medium font-mono">
           <span>Total: <strong className="text-slate-800 dark:text-slate-200">{layerFeatures.length}</strong></span>
           <span>Filtered: <strong className="text-slate-800 dark:text-slate-200">{filteredFeatures.length}</strong></span>
-          <span>Selected: <strong className="text-indigo-600 dark:text-indigo-400">{selectedFeature && selectedFeature.properties.layer === currentLayer.name ? "1" : "0"}</strong></span>
+          <span>Selected: <strong className="text-indigo-600 dark:text-indigo-400">{selectedFeature && (selectedFeature.properties.layer || selectedFeature.properties.Layer || selectedFeature.properties.LAYER) === currentLayer.name ? "1" : "0"}</strong></span>
         </div>
       )}
 
