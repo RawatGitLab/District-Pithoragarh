@@ -1,7 +1,7 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { GisFeature, LayerConfig, BaseMap } from "./types";
 import { KeyPlace } from "./constants/keyPlaces";
-import Sidebar from "./components/Sidebar";
+import Sidebar, { isAdministrativeLayer } from "./components/Sidebar";
 import MapComponent from "./components/MapComponent";
 import AttributeTable from "./components/AttributeTable";
 import ThemeToggle from "./components/ThemeToggle";
@@ -41,6 +41,9 @@ export default function App() {
 
   // Map & Interaction State
   const [activeBaseMap, setActiveBaseMap] = useState<string>("osm");
+  const activeBaseMapRef = useRef<string>(activeBaseMap);
+  const customColoredLayerIdsRef = useRef<Set<string>>(new Set());
+  const defaultAdminColorsRef = useRef<Record<string, { color: string; fillColor: string }>>({});
   const [selectedFeature, setSelectedFeature] = useState<GisFeature | null>(null);
   const [hoveredFeature, setHoveredFeature] = useState<GisFeature | null>(null);
   const [zoomToLayerName, setZoomToLayerName] = useState<string | null>(null);
@@ -95,24 +98,6 @@ export default function App() {
         desc: "Standard road map style",
       },
       {
-        id: "light",
-        name: "CartoDB Light",
-        url: "/api/tiles/light/{z}/{x}/{y}",
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        thumbnail: "",
-        desc: "Minimalist grayscale background",
-      },
-      {
-        id: "dark",
-        name: "CartoDB Dark",
-        url: "/api/tiles/dark/{z}/{x}/{y}",
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        thumbnail: "",
-        desc: "High-contrast dark canvas",
-      },
-      {
         id: "satellite",
         name: "Esri Satellite",
         url: "/api/tiles/satellite/{z}/{x}/{y}",
@@ -127,14 +112,6 @@ export default function App() {
         attribution: "Tiles &copy; Esri",
         thumbnail: "",
         desc: "Topographic outline contouring",
-      },
-      {
-        id: "bhuvan",
-        name: "ISRO Bhuvan",
-        url: "/api/tiles/bhuvan/{z}/{x}/{y}",
-        attribution: "Tiles &copy; ISRO Bhuvan",
-        thumbnail: "",
-        desc: "Indian National Geospatial Platform",
       },
     ],
     []
@@ -264,8 +241,17 @@ export default function App() {
         fillColor = `hsl(${hue}, 70%, 65%)`;
       }
 
+      const layerId = `layer-${index}-${name.replace(/\s+/g, "-")}`;
+      if (isAdministrativeLayer(name)) {
+        defaultAdminColorsRef.current[layerId] = { color, fillColor };
+        if (activeBaseMapRef.current === "satellite") {
+          color = "#ffffff";
+          fillColor = type === "polygon" ? "transparent" : "#ffffff";
+        }
+      }
+
       return {
-        id: `layer-${index}-${name.replace(/\s+/g, "-")}`,
+        id: layerId,
         name,
         visible: lowerName === "district-boundary" || lowerName === "district_boundary",
         type,
@@ -278,8 +264,35 @@ export default function App() {
       };
     });
 
+    customColoredLayerIdsRef.current.clear();
     setLayers(configuration);
   };
+
+  // Switch default administrative layer colors to white on Satellite view and restore otherwise
+  useEffect(() => {
+    activeBaseMapRef.current = activeBaseMap;
+    setLayers((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next = prev.map((layer) => {
+        if (!isAdministrativeLayer(layer.name) || customColoredLayerIdsRef.current.has(layer.id)) {
+          return layer;
+        }
+        if (activeBaseMap === "satellite") {
+          const targetFill = layer.type === "polygon" ? "transparent" : "#ffffff";
+          if (layer.color === "#ffffff" && layer.fillColor === targetFill) return layer;
+          changed = true;
+          return { ...layer, color: "#ffffff", fillColor: targetFill };
+        }
+        const defaults = defaultAdminColorsRef.current[layer.id];
+        if (!defaults) return layer;
+        if (layer.color === defaults.color && layer.fillColor === defaults.fillColor) return layer;
+        changed = true;
+        return { ...layer, color: defaults.color, fillColor: defaults.fillColor };
+      });
+      return changed ? next : prev;
+    });
+  }, [activeBaseMap]);
 
   const toggleLayer = (id: string) => {
     setLayers((prev) => {
@@ -300,6 +313,7 @@ export default function App() {
   };
 
   const updateLayerColor = (id: string, color: string) => {
+    customColoredLayerIdsRef.current.add(id);
     setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, color, fillColor: color } : l)));
   };
 

@@ -124,7 +124,7 @@ const isIrrigationLayer = (name: string) => {
   );
 };
 
-const isAdministrativeLayer = (name: string) => {
+export const isAdministrativeLayer = (name: string) => {
   const lower = name.toLowerCase();
   if (
     isPoliceLayer(name) ||
@@ -325,7 +325,12 @@ export default function Sidebar({
       return (
         <span
           className="w-3 h-3 inline-block shrink-0 border-2"
-          style={{ borderColor: layer.color, backgroundColor: "transparent" }}
+          style={{
+            borderColor: layer.color,
+            backgroundColor: "transparent",
+            boxShadow:
+              layer.color.toLowerCase() === "#ffffff" ? "0 0 0 1px rgba(0,0,0,0.4)" : undefined,
+          }}
         />
       );
     }
