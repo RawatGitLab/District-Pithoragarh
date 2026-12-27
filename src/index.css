@@ -3,60 +3,77 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --gis-chrome: #dbd8d1;
-  --gis-chrome-light: #e7e4dc;
-  --gis-chrome-dark: #c9c5bc;
+  /* Authentic Windows 2000 Professional Palette */
+  --gis-desktop: #3a6ea5;
+  --gis-chrome: #d4d0c8;
+  --gis-chrome-light: #e4e0d8;
+  --gis-chrome-dark: #c0bcb4;
   --gis-highlight: #ffffff;
-  --gis-shadow: #9b978e;
-  --gis-shadow-dark: #6b675f;
-  --gis-border: #8c8880;
+  --gis-shadow: #808080;
+  --gis-shadow-dark: #404040;
+  --gis-border: #404040;
   --gis-well: #ffffff;
-  --gis-well-alt: #f5f4f0;
-  --gis-ink: #1a1a1a;
-  --gis-ink-muted: #55524c;
-  --gis-title-start: #1c4e8a;
-  --gis-title-mid: #3a6ea5;
-  --gis-title-end: #5f90c2;
+  --gis-well-alt: #f4f2ee;
+  --gis-ink: #000000;
+  --gis-ink-muted: #4b4b4b;
+  --gis-title-start: #0a246a;
+  --gis-title-mid: #3b6ca8;
+  --gis-title-end: #a6caf0;
+  --gis-title-inactive-start: #808080;
+  --gis-title-inactive-end: #b5b5b5;
   --gis-title-ink: #ffffff;
-  --gis-accent: #1d4ed8;
-  --gis-accent-soft: #dce8fa;
+  --gis-accent: #0a246a;
+  --gis-accent-soft: #0a246a;
   --gis-accent-ink: #ffffff;
-  --gis-link: #1c4e8a;
-  --gis-grid: #d4d1c9;
-  --gis-status-ok: #15803d;
-  --gis-status-warn: #b45309;
-  --gis-status-err: #b91c1c;
-  --gis-row-hover: #eef3fb;
-  --gis-menu-hover: #1c4e8a;
+  --gis-selection-bg: #0a246a;
+  --gis-selection-ink: #ffffff;
+  --gis-link: #0a246a;
+  --gis-grid: #c0c0c0;
+  --gis-tooltip-bg: #ffffe1;
+  --gis-tooltip-ink: #000000;
+  --gis-keypad-bg: #0a246a;
+  --gis-status-ok: #006e1a;
+  --gis-status-warn: #8a4b00;
+  --gis-status-err: #a40000;
+  --gis-row-hover: #e8eef7;
+  --gis-menu-hover: #0a246a;
   --gis-menu-hover-ink: #ffffff;
 }
 
 .dark {
-  --gis-chrome: #252930;
-  --gis-chrome-light: #2f343d;
-  --gis-chrome-dark: #1d2026;
-  --gis-highlight: #444b57;
-  --gis-shadow: #14171c;
-  --gis-shadow-dark: #0b0d10;
-  --gis-border: #3a404b;
-  --gis-well: #171a1f;
-  --gis-well-alt: #1f232a;
-  --gis-ink: #e6ebf2;
-  --gis-ink-muted: #98a2b3;
-  --gis-title-start: #0f294a;
-  --gis-title-mid: #1d4373;
-  --gis-title-end: #2b5a91;
-  --gis-title-ink: #f8fafc;
-  --gis-accent: #3b82f6;
-  --gis-accent-soft: #1e3250;
+  --gis-desktop: #1b2838;
+  --gis-chrome: #2c2f36;
+  --gis-chrome-light: #383c45;
+  --gis-chrome-dark: #21242a;
+  --gis-highlight: #505663;
+  --gis-shadow: #17191e;
+  --gis-shadow-dark: #090a0d;
+  --gis-border: #111317;
+  --gis-well: #15181d;
+  --gis-well-alt: #1c2026;
+  --gis-ink: #f0f2f5;
+  --gis-ink-muted: #a8b0bd;
+  --gis-title-start: #0a246a;
+  --gis-title-mid: #1d428a;
+  --gis-title-end: #4b79b8;
+  --gis-title-inactive-start: #3a3f4a;
+  --gis-title-inactive-end: #525866;
+  --gis-title-ink: #ffffff;
+  --gis-accent: #3b6fd4;
+  --gis-accent-soft: #1d428a;
   --gis-accent-ink: #ffffff;
-  --gis-link: #7db1f0;
-  --gis-grid: #2e343e;
-  --gis-status-ok: #22c55e;
-  --gis-status-warn: #f59e0b;
-  --gis-status-err: #ef4444;
-  --gis-row-hover: #212a38;
-  --gis-menu-hover: #2563eb;
+  --gis-selection-bg: #1d428a;
+  --gis-selection-ink: #ffffff;
+  --gis-link: #8bb4f8;
+  --gis-grid: #2e333d;
+  --gis-tooltip-bg: #2f3024;
+  --gis-tooltip-ink: #f7f4c8;
+  --gis-keypad-bg: #081845;
+  --gis-status-ok: #4ade80;
+  --gis-status-warn: #fbbf24;
+  --gis-status-err: #f87171;
+  --gis-row-hover: #243045;
+  --gis-menu-hover: #1d428a;
   --gis-menu-hover-ink: #ffffff;
 }
 
@@ -73,66 +90,120 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    font-family: "Tahoma", "Segoe UI", "Geneva", Arial, sans-serif;
-    background-color: var(--gis-chrome);
+    font-family: "Tahoma", "MS Sans Serif", "Segoe UI", Arial, sans-serif;
+    background-color: var(--gis-desktop);
     color: var(--gis-ink);
   }
 }
 
+/* Windows 2000 Desktop Backdrop */
+.win2k-desktop {
+  background-color: var(--gis-desktop);
+}
+
+.win2k-desktop-label {
+  color: #ffffff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.85);
+}
+
+/* Classic Windows 2000 Title Bar Gradient */
 .gis-titlebar {
-  background: linear-gradient(90deg, var(--gis-title-start) 0%, var(--gis-title-mid) 55%, var(--gis-title-end) 100%);
+  background: linear-gradient(90deg, var(--gis-title-start) 0%, var(--gis-title-mid) 52%, var(--gis-title-end) 100%);
   color: var(--gis-title-ink);
 }
 
-.gis-panel {
-  background-color: var(--gis-chrome);
-  border: 1px solid var(--gis-border);
-  box-shadow: inset 1px 1px 0 var(--gis-highlight), inset -1px -1px 0 var(--gis-shadow);
+.gis-titlebar-inactive {
+  background: linear-gradient(90deg, var(--gis-title-inactive-start) 0%, var(--gis-title-inactive-end) 100%);
+  color: #e4e4e4;
 }
 
+/* Windows 2000 Double-Bevel Window Frame */
+.gis-panel {
+  background-color: var(--gis-chrome);
+  border-top: 1px solid var(--gis-highlight);
+  border-left: 1px solid var(--gis-highlight);
+  border-right: 1px solid var(--gis-shadow-dark);
+  border-bottom: 1px solid var(--gis-shadow-dark);
+  box-shadow:
+    inset 1px 1px 0 var(--gis-chrome-light),
+    inset -1px -1px 0 var(--gis-shadow);
+  border-radius: 0;
+}
+
+/* Outer Window Frame with crisp 1px outer highlight/shadow */
+.win2k-window {
+  background-color: var(--gis-chrome);
+  border-top: 1px solid var(--gis-chrome-light);
+  border-left: 1px solid var(--gis-chrome-light);
+  border-right: 1px solid var(--gis-shadow-dark);
+  border-bottom: 1px solid var(--gis-shadow-dark);
+  box-shadow:
+    inset 1px 1px 0 var(--gis-highlight),
+    inset -1px -1px 0 var(--gis-shadow),
+    2px 2px 0 rgba(0, 0, 0, 0.22);
+  border-radius: 0;
+}
+
+/* Raised Control / Column Header */
 .gis-raised {
-  background-color: var(--gis-chrome-light);
+  background-color: var(--gis-chrome);
   border-top: 1px solid var(--gis-highlight);
   border-left: 1px solid var(--gis-highlight);
   border-right: 1px solid var(--gis-shadow-dark);
   border-bottom: 1px solid var(--gis-shadow-dark);
   box-shadow: inset -1px -1px 0 var(--gis-shadow);
+  border-radius: 0;
 }
 
+/* Classic Sunken Text/List/Map Well */
 .gis-sunken {
   background-color: var(--gis-well);
-  border-top: 1px solid var(--gis-shadow-dark);
-  border-left: 1px solid var(--gis-shadow-dark);
+  border-top: 1px solid var(--gis-shadow);
+  border-left: 1px solid var(--gis-shadow);
   border-right: 1px solid var(--gis-highlight);
   border-bottom: 1px solid var(--gis-highlight);
-  box-shadow: inset 1px 1px 0 var(--gis-shadow);
+  box-shadow:
+    inset 1px 1px 0 var(--gis-shadow-dark),
+    inset -1px -1px 0 var(--gis-chrome);
+  border-radius: 0;
 }
 
+/* Subtle Status Bar Sunken Cell */
+.win2k-tray {
+  background-color: var(--gis-chrome);
+  border-top: 1px solid var(--gis-shadow);
+  border-left: 1px solid var(--gis-shadow);
+  border-right: 1px solid var(--gis-highlight);
+  border-bottom: 1px solid var(--gis-highlight);
+  border-radius: 0;
+}
+
+/* Classic Windows 2000 3D Pushbutton */
 .gis-btn {
-  background: linear-gradient(180deg, var(--gis-chrome-light) 0%, var(--gis-chrome) 100%);
+  background-color: var(--gis-chrome);
   color: var(--gis-ink);
   border-top: 1px solid var(--gis-highlight);
   border-left: 1px solid var(--gis-highlight);
   border-right: 1px solid var(--gis-shadow-dark);
   border-bottom: 1px solid var(--gis-shadow-dark);
   box-shadow: inset -1px -1px 0 var(--gis-shadow);
-  border-radius: 2px;
+  border-radius: 0;
   cursor: pointer;
   user-select: none;
-  transition: background 120ms ease;
 }
 
 .gis-btn:hover:not(:disabled) {
-  background: var(--gis-chrome-light);
-  border-top-color: var(--gis-highlight);
-  border-left-color: var(--gis-highlight);
-  border-right-color: var(--gis-title-mid);
-  border-bottom-color: var(--gis-title-mid);
+  background-color: var(--gis-chrome-light);
+}
+
+.gis-btn:focus-visible {
+  outline: 1px dotted var(--gis-ink);
+  outline-offset: -4px;
 }
 
 .gis-btn:active:not(:disabled),
 .gis-btn-active {
-  background: var(--gis-chrome-dark);
+  background-color: var(--gis-chrome-dark);
   border-top: 1px solid var(--gis-shadow-dark);
   border-left: 1px solid var(--gis-shadow-dark);
   border-right: 1px solid var(--gis-highlight);
@@ -145,6 +216,54 @@
   cursor: not-allowed;
 }
 
+/* Taskbar Pressed Checkerboard (authentic Win2k active taskbar button) */
+.win2k-task-active {
+  background-color: var(--gis-chrome-light);
+  background-image: linear-gradient(45deg, var(--gis-chrome) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--gis-chrome) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--gis-chrome) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--gis-chrome) 75%);
+  background-size: 2px 2px;
+  border-top: 1px solid var(--gis-shadow-dark);
+  border-left: 1px solid var(--gis-shadow-dark);
+  border-right: 1px solid var(--gis-highlight);
+  border-bottom: 1px solid var(--gis-highlight);
+  box-shadow: inset 1px 1px 0 var(--gis-shadow);
+  font-weight: 700;
+}
+
+/* Flat Toolbar Button (MMC style - border appears on hover) */
+.win2k-tool-btn {
+  background: transparent;
+  color: var(--gis-ink);
+  border: 1px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.win2k-tool-btn:hover:not(:disabled) {
+  border-top-color: var(--gis-highlight);
+  border-left-color: var(--gis-highlight);
+  border-right-color: var(--gis-shadow);
+  border-bottom-color: var(--gis-shadow);
+}
+
+.win2k-tool-btn:active:not(:disabled),
+.win2k-tool-btn-active {
+  background-color: var(--gis-chrome-light);
+  border-top-color: var(--gis-shadow);
+  border-left-color: var(--gis-shadow);
+  border-right-color: var(--gis-highlight);
+  border-bottom-color: var(--gis-highlight);
+}
+
+.win2k-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Classic Horizontal & Vertical Etched Dividers */
 .gis-divider-h {
   border-top: 1px solid var(--gis-shadow);
   border-bottom: 1px solid var(--gis-highlight);
@@ -155,17 +274,42 @@
   border-right: 1px solid var(--gis-highlight);
 }
 
+/* Start Menu Vertical Side Banner */
+.win2k-start-banner {
+  background: linear-gradient(180deg, #000000 0%, #0a246a 55%, #1c4e9c 100%);
+  color: #ffffff;
+}
+
+/* Deep Navy Spatial Measure Keypad Well (inspired by On-Screen Keyboard) */
+.win2k-keypad {
+  background-color: var(--gis-keypad-bg);
+  border-top: 1px solid var(--gis-shadow-dark);
+  border-left: 1px solid var(--gis-shadow-dark);
+  border-right: 1px solid var(--gis-highlight);
+  border-bottom: 1px solid var(--gis-highlight);
+}
+
+/* Authentic Windows 2000 Tooltip */
+.win2k-tooltip {
+  background-color: var(--gis-tooltip-bg);
+  color: var(--gis-tooltip-ink);
+  border: 1px solid #000000;
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* Classic Checkbox */
 .gis-checkbox {
   appearance: none;
   -webkit-appearance: none;
   width: 13px;
   height: 13px;
   background-color: var(--gis-well);
-  border-top: 1px solid var(--gis-shadow-dark);
-  border-left: 1px solid var(--gis-shadow-dark);
+  border-top: 1px solid var(--gis-shadow);
+  border-left: 1px solid var(--gis-shadow);
   border-right: 1px solid var(--gis-highlight);
   border-bottom: 1px solid var(--gis-highlight);
-  border-radius: 1px;
+  box-shadow: inset 1px 1px 0 var(--gis-shadow-dark);
+  border-radius: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -183,16 +327,19 @@
   display: block;
 }
 
-/* Classic desktop scrollbar */
+/* Classic Windows 2000 Scrollbar */
 .gis-scroll::-webkit-scrollbar {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
 }
 
 .gis-scroll::-webkit-scrollbar-track {
-  background: var(--gis-chrome-light);
-  border-left: 1px solid var(--gis-shadow);
-  border-top: 1px solid var(--gis-shadow);
+  background-color: var(--gis-chrome-light);
+  background-image: linear-gradient(45deg, var(--gis-chrome) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--gis-chrome) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--gis-chrome) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--gis-chrome) 75%);
+  background-size: 2px 2px;
 }
 
 .gis-scroll::-webkit-scrollbar-thumb {
@@ -201,6 +348,7 @@
   border-left: 1px solid var(--gis-highlight);
   border-right: 1px solid var(--gis-shadow-dark);
   border-bottom: 1px solid var(--gis-shadow-dark);
+  box-shadow: inset -1px -1px 0 var(--gis-shadow);
 }
 
 .gis-scroll::-webkit-scrollbar-corner {
@@ -209,8 +357,8 @@
 
 /* Leaflet refinements */
 .leaflet-container {
-  font-family: "Tahoma", "Segoe UI", Arial, sans-serif !important;
-  background: #dce8da;
+  font-family: "Tahoma", "MS Sans Serif", Arial, sans-serif !important;
+  background: #d8e5d6;
 }
 
 .dark .leaflet-container {
@@ -252,19 +400,19 @@
 }
 
 .leaflet-tooltip {
-  border-radius: 1px !important;
-  background: var(--gis-well) !important;
-  color: var(--gis-ink) !important;
-  border: 1px solid var(--gis-shadow-dark) !important;
-  box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.25) !important;
+  border-radius: 0 !important;
+  background: var(--gis-tooltip-bg) !important;
+  color: var(--gis-tooltip-ink) !important;
+  border: 1px solid #000000 !important;
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.35) !important;
   padding: 2px 6px !important;
 }
 
 .leaflet-control-scale-line {
-  background: rgba(255, 255, 255, 0.85) !important;
-  border: 1px solid #222 !important;
+  background: var(--gis-tooltip-bg) !important;
+  border: 1px solid #000000 !important;
   border-top: none !important;
-  color: #111 !important;
+  color: var(--gis-tooltip-ink) !important;
   font-size: 9px !important;
   font-weight: 700 !important;
   padding: 0 3px !important;
@@ -273,22 +421,16 @@
   font-family: "Courier New", Courier, monospace !important;
 }
 
-.dark .leaflet-control-scale-line {
-  background: rgba(23, 26, 31, 0.85) !important;
-  border-color: #cbd5e1 !important;
-  color: #e6ebf2 !important;
-}
-
 .leaflet-control-attribution {
   font-size: 9px !important;
-  background: rgba(255, 255, 255, 0.82) !important;
-  color: #222 !important;
+  background: rgba(212, 208, 200, 0.92) !important;
+  color: #000000 !important;
   border-top: 1px solid var(--gis-shadow);
   border-left: 1px solid var(--gis-shadow);
   padding: 1px 5px !important;
 }
 
 .dark .leaflet-control-attribution {
-  background: rgba(23, 26, 31, 0.86) !important;
-  color: #cbd5e1 !important;
+  background: rgba(44, 47, 54, 0.92) !important;
+  color: #e6ebf2 !important;
 }

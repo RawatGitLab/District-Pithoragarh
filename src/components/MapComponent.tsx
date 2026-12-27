@@ -56,6 +56,48 @@ const isBoundsValid = (bounds: L.LatLngBounds | null | undefined): boolean => {
   }
 };
 
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const getFeatureLabel = (props: Record<string, any> | undefined): string => {
+  if (!props) return "Selected Feature";
+  const candidates = [
+    props.village_name,
+    props.Village_Name,
+    props.VILLAGE_NAME,
+    props.vill_name,
+    props.VILL_NAME,
+    props.vil_name,
+    props.VIL_NAME,
+    props.village,
+    props.Village,
+    props.VILLAGE,
+    props.name,
+    props.Name,
+    props.NAME,
+    props.place_name,
+    props.Place_Name,
+    props.town_name,
+    props.block_name,
+    props.Block_Name,
+    props.tehsil_name,
+    props.Tehsil_Name,
+    props.label,
+    props.Label,
+  ];
+  for (const c of candidates) {
+    if (c !== undefined && c !== null && String(c).trim() !== "") {
+      return String(c).trim();
+    }
+  }
+  return String(props.layer || props.Layer || props.LAYER || "Selected Feature");
+};
+
 // Safe geometry helper guards are applied inline on map/layer operations
 
 export default function MapComponent({
@@ -93,6 +135,8 @@ export default function MapComponent({
   const latRef = useRef<HTMLSpanElement>(null);
   const lngRef = useRef<HTMLSpanElement>(null);
   const measureModeRef = useRef(measureMode);
+  const layersRef = useRef<LayerConfig[]>(layers);
+  layersRef.current = layers;
 
   useEffect(() => {
     measureModeRef.current = measureMode;
@@ -338,8 +382,8 @@ export default function MapComponent({
         fillOpacity: 0.9,
       });
       marker.bindTooltip(
-        `<div style="font-size:10px;"><strong>${place.name}</strong><div style="color:#555;">Elev. ${place.elevation}</div></div>`,
-        { direction: "top", offset: [0, -6] }
+        `<div style="font-size:10px;"><strong>${escapeHtml(place.name)}</strong><div style="color:#555;">Elev. ${escapeHtml(place.elevation)}</div></div>`,
+        { direction: "top", offset: [0, -8], permanent: isSelected }
       );
       marker.on("click", (e: L.LeafletMouseEvent) => {
         if (measureModeRef.current !== "none") {
@@ -379,21 +423,75 @@ export default function MapComponent({
       }
     });
 
+    const applyLayerStyleRecursive = (subLayer: L.Layer, conf: LayerConfig) => {
+      if (subLayer instanceof L.CircleMarker) {
+        const pointRadius =
+          conf.radius ?? (conf.name.toLowerCase().includes("village") ? 4.5 : 6);
+        subLayer.setRadius(pointRadius);
+        subLayer.setStyle({
+          color: conf.strokeColor || "#ffffff",
+          fill: true,
+          fillColor: conf.color,
+          weight: conf.weight,
+          opacity: conf.opacity,
+          fillOpacity: conf.opacity,
+          stroke: conf.weight > 0,
+        });
+        subLayer.redraw();
+        return;
+      }
+
+      if (subLayer instanceof L.Polygon) {
+        const hasFill = conf.fillOpacity > 0 && conf.fillColor !== "transparent";
+        subLayer.setStyle({
+          color: conf.color,
+          fill: hasFill,
+          fillColor: hasFill ? conf.fillColor : "transparent",
+          weight: conf.weight,
+          opacity: conf.opacity,
+          fillOpacity: hasFill ? conf.fillOpacity : 0,
+          dashArray: conf.dashArray || "",
+          stroke: conf.weight > 0,
+        });
+        subLayer.redraw();
+        const el = (subLayer as any)._path as SVGElement | undefined;
+        if (el) {
+          if (conf.dashArray) el.setAttribute("stroke-dasharray", conf.dashArray);
+          else el.removeAttribute("stroke-dasharray");
+        }
+        return;
+      }
+
+      if (subLayer instanceof L.Path) {
+        subLayer.setStyle({
+          color: conf.color,
+          fill: false,
+          weight: conf.weight,
+          opacity: conf.opacity,
+          dashArray: conf.dashArray || "",
+          stroke: conf.weight > 0,
+        });
+        subLayer.redraw();
+        const el = (subLayer as any)._path as SVGElement | undefined;
+        if (el) {
+          if (conf.dashArray) el.setAttribute("stroke-dasharray", conf.dashArray);
+          else el.removeAttribute("stroke-dasharray");
+        }
+        return;
+      }
+
+      if (subLayer instanceof L.LayerGroup) {
+        subLayer.eachLayer((child) => applyLayerStyleRecursive(child, conf));
+      }
+    };
+
     layers.forEach((layerConf) => {
       if (!layerConf.visible) return;
       const existingLayer = geojsonLayersRef.current[layerConf.id];
 
       if (existingLayer) {
         try {
-          const isPolygon = layerConf.type === "polygon";
-          existingLayer.setStyle({
-            color: layerConf.color,
-            fill: !isPolygon,
-            fillColor: isPolygon ? "transparent" : layerConf.fillColor || layerConf.color,
-            weight: layerConf.weight,
-            opacity: layerConf.opacity,
-            fillOpacity: isPolygon ? 0 : layerConf.fillOpacity * layerConf.opacity,
-          });
+          applyLayerStyleRecursive(existingLayer, layerConf);
         } catch {}
         return;
       }
@@ -413,25 +511,32 @@ export default function MapComponent({
           {
             interactive: true,
             style: () => {
-              const isPolygon = layerConf.type === "polygon";
+              const live = layersRef.current.find((l) => l.id === layerConf.id) || layerConf;
+              const isPolygon = live.type === "polygon";
+              const hasFill = isPolygon && live.fillOpacity > 0 && live.fillColor !== "transparent";
               return {
-                color: layerConf.color,
-                fill: !isPolygon,
-                fillColor: isPolygon ? "transparent" : layerConf.fillColor || layerConf.color,
-                weight: layerConf.weight,
-                opacity: layerConf.opacity,
-                fillOpacity: isPolygon ? 0 : layerConf.fillOpacity * layerConf.opacity,
+                color: live.color,
+                fill: hasFill,
+                fillColor: hasFill ? live.fillColor : "transparent",
+                weight: live.weight,
+                opacity: live.opacity,
+                fillOpacity: hasFill ? live.fillOpacity : 0,
+                dashArray: live.dashArray || undefined,
               };
             },
-            pointToLayer: (_f: any, latlng: L.LatLng) =>
-              L.circleMarker(latlng, {
-                radius: layerConf.name.toLowerCase().includes("village") ? 4.5 : 6,
-                color: "#ffffff",
-                fillColor: layerConf.color,
-                weight: 1.2,
-                opacity: 1,
-                fillOpacity: layerConf.opacity,
-              }),
+            pointToLayer: (_f: any, latlng: L.LatLng) => {
+              const live = layersRef.current.find((l) => l.id === layerConf.id) || layerConf;
+              const pointRadius =
+                live.radius ?? (live.name.toLowerCase().includes("village") ? 4.5 : 6);
+              return L.circleMarker(latlng, {
+                radius: pointRadius,
+                color: live.strokeColor || "#ffffff",
+                fillColor: live.color,
+                weight: live.weight,
+                opacity: live.opacity,
+                fillOpacity: live.opacity,
+              });
+            },
             onEachFeature: (feature: any, layer: L.Layer) => {
               const props = feature.properties || {};
               const name =
@@ -449,18 +554,20 @@ export default function MapComponent({
               layer.on({
                 mouseover: () => {
                   if (measureModeRef.current !== "none") return;
+                  const live = layersRef.current.find((l) => l.id === layerConf.id) || layerConf;
                   setHoveredFeature(feature);
                   if (layer instanceof L.Path) {
                     try {
-                      layer.setStyle({ weight: layerConf.weight + 1.5, color: "#1c4e8a" });
+                      layer.setStyle({ weight: live.weight + 1.5, color: "#1c4e8a" });
                     } catch {}
                   }
                 },
                 mouseout: () => {
                   if (measureModeRef.current !== "none") return;
+                  const live = layersRef.current.find((l) => l.id === layerConf.id) || layerConf;
                   setHoveredFeature(null);
                   try {
-                    geojsonLayersRef.current[layerConf.id]?.resetStyle(layer);
+                    applyLayerStyleRecursive(layer, live);
                   } catch {}
                 },
                 click: (e: L.LeafletMouseEvent) => {
@@ -562,17 +669,17 @@ export default function MapComponent({
     }
 
     if (!selectedFeature) return;
-    const label =
-      selectedFeature.properties.name ||
-      selectedFeature.properties.Name ||
-      selectedFeature.properties.village_name ||
-      selectedFeature.properties.Village_Name ||
-      "";
+    const props = selectedFeature.properties || {};
+    const label = getFeatureLabel(props);
+    const layerName = String(props.layer || props.Layer || props.LAYER || "");
     if (label) setMapSearchQuery(label);
 
     try {
       const geomType = (selectedFeature.geometry?.type || "").toLowerCase();
       const isPolygonSelection = geomType.includes("polygon");
+      const isPointSelection = geomType.includes("point");
+
+      const highlightGroup = L.featureGroup();
       const highlightLayer = L.geoJSON(selectedFeature as any, {
         interactive: false,
         style: {
@@ -585,25 +692,47 @@ export default function MapComponent({
           interactive: false,
         },
         pointToLayer: (_f: any, latlng: L.LatLng) =>
-          L.circle(latlng, {
-            radius: 80,
+          L.circleMarker(latlng, {
+            radius: 9,
             color: "#b91c1c",
             fillColor: "#ef4444",
             weight: 3,
-            fillOpacity: 0.4,
+            opacity: 1,
+            fillOpacity: 0.45,
             interactive: false,
           }),
       });
-      highlightLayer.addTo(map);
+      highlightLayer.addTo(highlightGroup);
+
+      const bounds = highlightLayer.getBounds();
+      if (isBoundsValid(bounds)) {
+        const center = bounds.getCenter();
+        const safeLabel = escapeHtml(label);
+        const safeLayer = escapeHtml(layerName);
+        const tooltipHtml = safeLayer && safeLayer !== safeLabel
+          ? `<div style="font-size:11px;line-height:1.25;white-space:nowrap;"><strong>${safeLabel}</strong><div style="font-size:9px;color:#4b4b4b;font-family:monospace;">${safeLayer}</div></div>`
+          : `<div style="font-size:11px;line-height:1.25;white-space:nowrap;"><strong>${safeLabel}</strong></div>`;
+
+        L.tooltip({
+          permanent: true,
+          direction: "top",
+          offset: [0, isPointSelection ? -12 : -6],
+          interactive: false,
+        })
+          .setLatLng(center)
+          .setContent(tooltipHtml)
+          .addTo(highlightGroup);
+      }
+
+      highlightGroup.addTo(map);
       if (isPolygonSelection) {
         highlightLayer.bringToBack();
       }
-      selectionHighlightRef.current = highlightLayer;
+      selectionHighlightRef.current = highlightGroup;
 
-      const bounds = highlightLayer.getBounds();
       if (isBoundsValid(bounds) && map.getSize().x > 0) {
-        if (selectedFeature.geometry.type === "Point") {
-          map.setView(bounds.getCenter(), Math.max(map.getZoom(), 12), { animate: true });
+        if (isPointSelection) {
+          map.setView(bounds.getCenter(), Math.max(map.getZoom(), 14), { animate: true });
         } else {
           map.fitBounds(bounds, { padding: [100, 100], maxZoom: 13, animate: true });
         }
@@ -799,17 +928,17 @@ export default function MapComponent({
         className={`flex-1 w-full h-full z-0 ${measureMode !== "none" ? "cursor-crosshair" : ""}`}
       />
 
-      {/* Top-Left Floating Classic Search Bar */}
+      {/* Top-Left Floating Win2000 Address/Search Bar */}
       <form
         onSubmit={handleSearchSubmit}
-        className="absolute top-2.5 left-2.5 z-[1001] w-[min(300px,calc(100%-175px))]"
+        className="absolute top-2 left-2 z-[1001] w-[min(300px,calc(100%-175px))]"
       >
-        <div className="gis-raised p-1 flex items-center gap-1 shadow-sm">
+        <div className="gis-panel p-[3px] flex items-center gap-1">
           <div className="relative flex-1 flex items-center gis-sunken bg-[var(--gis-well)]">
-            <Search className="w-3.5 h-3.5 text-[var(--gis-ink-muted)] absolute left-2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[var(--gis-ink-muted)] absolute left-1.5 pointer-events-none" />
             <input
               type="text"
-              className="w-full text-[11px] pl-7 pr-6 py-1 bg-transparent text-[var(--gis-ink)] placeholder:text-[var(--gis-ink-muted)] focus:outline-none"
+              className="w-full text-[11px] pl-6 pr-5 py-[3px] bg-transparent text-[var(--gis-ink)] placeholder:text-[var(--gis-ink-muted)] focus:outline-none"
               placeholder="Search villages/boundaries..."
               value={mapSearchQuery}
               onChange={(e) => {
@@ -836,15 +965,16 @@ export default function MapComponent({
           </div>
           <button
             type="submit"
-            className="gis-btn w-7 h-[24px] flex items-center justify-center shrink-0"
+            className="gis-btn h-[22px] px-2 text-[11px] flex items-center gap-1 shrink-0"
             title="Locate match"
           >
-            <LocateFixed className="w-3.5 h-3.5 text-[var(--gis-ink-muted)]" />
+            <LocateFixed className="w-3 h-3 text-[#006e1a]" />
+            <span>Go</span>
           </button>
         </div>
 
         {showMapSuggestions && searchSuggestions.length > 0 && (
-          <div className="gis-panel mt-0.5 max-h-56 overflow-y-auto gis-scroll bg-[var(--gis-well)] shadow-md">
+          <div className="gis-panel mt-[2px] max-h-56 overflow-y-auto gis-scroll bg-[var(--gis-well)]">
             {searchSuggestions.map((item) => {
               const key = item.kind === "place" ? item.place.id : item.feature.id;
               return (
@@ -858,11 +988,11 @@ export default function MapComponent({
                     else onFeatureSelect(item.feature);
                     setIsTableCollapsed(false);
                   }}
-                  className="w-full text-left px-2.5 py-1.5 text-[11px] text-[var(--gis-ink)] hover:bg-[var(--gis-menu-hover)] hover:text-[var(--gis-menu-hover-ink)] flex items-center justify-between gap-2 border-b border-[var(--gis-grid)] last:border-b-0 cursor-pointer"
+                  className="w-full text-left px-2 py-1 text-[11px] text-[var(--gis-ink)] hover:bg-[var(--gis-selection-bg)] hover:text-[var(--gis-selection-ink)] flex items-center justify-between gap-2 border-b border-[var(--gis-grid)] last:border-b-0 cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5 truncate">
                     <MapPin className="w-3 h-3 shrink-0" />
-                    <span className="truncate font-semibold">{item.label}</span>
+                    <span className="truncate font-bold">{item.label}</span>
                   </span>
                   <span className="text-[9px] font-mono uppercase opacity-75 shrink-0">
                     {item.tag}
@@ -874,23 +1004,23 @@ export default function MapComponent({
         )}
       </form>
 
-      {/* Top-Right Fit District Extent + Classic Zoom Stack */}
-      <div className="absolute top-2.5 right-2.5 z-[1001] flex items-start gap-1.5">
+      {/* Top-Right Fit District Extent + Classic Win2000 Zoom Stack */}
+      <div className="absolute top-2 right-2 z-[1001] flex items-start gap-1">
         <button
           type="button"
           onClick={handleZoomToDistrict}
           title="Zoom to Full District Extent"
-          className="gis-btn h-[28px] px-2.5 text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+          className="gis-btn h-[26px] px-2.5 text-[11px] flex items-center gap-1.5 whitespace-nowrap"
         >
-          <Maximize2 className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Fit District Extent</span>
+          <Maximize2 className="w-3 h-3 text-[#0a246a]" />
+          <span className="hidden sm:inline">Fit Extent</span>
         </button>
 
-        <div className="flex flex-col gis-raised p-[1px] shadow-sm">
+        <div className="flex flex-col gis-panel p-[1px]">
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomIn()}
-            className="gis-btn w-[26px] h-[24px] flex items-center justify-center rounded-none"
+            className="gis-btn w-[24px] h-[22px] flex items-center justify-center"
             title="Zoom in"
           >
             <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
@@ -898,7 +1028,7 @@ export default function MapComponent({
           <button
             type="button"
             onClick={() => mapInstanceRef.current?.zoomOut()}
-            className="gis-btn w-[26px] h-[24px] flex items-center justify-center rounded-none"
+            className="gis-btn w-[24px] h-[22px] flex items-center justify-center"
             title="Zoom out"
           >
             <Minus className="w-3.5 h-3.5" strokeWidth={2.5} />
@@ -906,19 +1036,19 @@ export default function MapComponent({
         </div>
       </div>
 
-      {/* Bottom-Left Coordinate Status Bar */}
-      <div className="absolute bottom-7 left-2.5 z-[1000] gis-raised px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-mono tabular-nums text-[var(--gis-ink)] shadow-sm">
-        <Move className="w-3 h-3 text-[var(--gis-ink-muted)] shrink-0" />
+      {/* Bottom-Left Coordinate Tooltip Bar */}
+      <div className="absolute bottom-7 left-2 z-[1000] win2k-tooltip px-2 py-[2px] flex items-center gap-2 text-[10px] font-mono tabular-nums">
+        <Move className="w-3 h-3 shrink-0" />
         <span>
-          X (Lng): <strong ref={lngRef}>80.3200</strong>
+          X: <strong ref={lngRef}>80.3200</strong>
         </span>
-        <span className="text-[var(--gis-shadow)]">|</span>
+        <span className="opacity-50">|</span>
         <span>
-          Y (Lat): <strong ref={latRef}>30.0800</strong>
+          Y: <strong ref={latRef}>30.0800</strong>
         </span>
-        <span className="text-[var(--gis-shadow)]">|</span>
+        <span className="opacity-50">|</span>
         <span>
-          Zoom: <strong>{zoomLevel}</strong>
+          Z: <strong>{zoomLevel}</strong>
         </span>
       </div>
     </div>

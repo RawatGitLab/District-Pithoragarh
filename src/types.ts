@@ -38,5 +38,8 @@ export interface LayerConfig {
   opacity: number;
   fillOpacity: number;
   weight: number;
+  radius?: number;
+  strokeColor?: string;
+  dashArray?: string;
   itemCount: number;
 }

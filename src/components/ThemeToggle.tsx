@@ -10,14 +10,14 @@ export default function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
     <button
       type="button"
       onClick={onToggle}
-      className="gis-btn h-[26px] w-[28px] flex items-center justify-center shrink-0"
-      title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+      className="win2k-tool-btn h-[24px] px-1.5 flex items-center gap-1 text-[11px] shrink-0 whitespace-nowrap"
+      title={theme === "dark" ? "Switch to Classic Light Theme" : "Switch to Dark Theme"}
       aria-label="Toggle Theme"
     >
       {theme === "dark" ? (
         <Sun className="w-3.5 h-3.5 text-amber-400" strokeWidth={2} />
       ) : (
-        <Moon className="w-3.5 h-3.5 text-[var(--gis-ink)]" strokeWidth={2} />
+        <Moon className="w-3.5 h-3.5 text-[#0a246a]" strokeWidth={2} />
       )}
     </button>
   );

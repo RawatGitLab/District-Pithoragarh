@@ -3,8 +3,8 @@ import {
   Layers,
   Sliders,
   Compass,
-  ChevronDown,
-  ChevronRight,
+  Folder,
+  FolderOpen,
   Ruler,
   Trash2,
   Undo,
@@ -24,8 +24,7 @@ import {
   Map as MapIcon,
   Satellite,
   Mountain,
-  Contrast,
-  Moon,
+  Monitor,
 } from "lucide-react";
 import { LayerConfig, BaseMap } from "../types";
 
@@ -49,6 +48,8 @@ interface SidebarProps {
   setMeasurePoints: React.Dispatch<React.SetStateAction<{ lat: number; lng: number }[]>>;
   disabled?: boolean;
   isOffline?: boolean;
+  openSectionRequest?: { section: "basemap" | "measure"; seq: number } | null;
+  onOpenSymbology?: (layerId: string) => void;
 }
 
 const LAND_USE_NAMES = new Set([
@@ -156,12 +157,15 @@ const isLandUseLayer = (name: string) => {
 
 const BASEMAP_LABEL: Record<string, string> = {
   osm: "Streets",
-  light: "Light",
-  dark: "Dark",
   satellite: "Satellite",
   terrain: "Terrain",
-  bhuvan: "Bhuvan",
 };
+
+const TreeBox = ({ expanded }: { expanded: boolean }) => (
+  <span className="w-[11px] h-[11px] inline-flex items-center justify-center bg-[var(--gis-well)] border border-[var(--gis-shadow)] text-[9px] leading-none font-mono text-[var(--gis-ink)] shrink-0">
+    {expanded ? "−" : "+"}
+  </span>
+);
 
 export default function Sidebar({
   layers,
@@ -181,9 +185,11 @@ export default function Sidebar({
   measurePoints,
   setMeasurePoints,
   disabled = false,
+  openSectionRequest,
+  onOpenSymbology,
 }: SidebarProps) {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    admin: false,
+    admin: true,
     urban: false,
     irrigation: false,
     education: false,
@@ -195,7 +201,9 @@ export default function Sidebar({
   });
   const [isBaseMapOpen, setIsBaseMapOpen] = useState(false);
   const [isMeasureOpen, setIsMeasureOpen] = useState(false);
+  const [isRootOpen, setIsRootOpen] = useState(true);
   const baseMapSectionRef = useRef<HTMLDivElement>(null);
+  const measureSectionRef = useRef<HTMLDivElement>(null);
   const prevMeasureModeRef = useRef(measureMode);
 
   useEffect(() => {
@@ -204,6 +212,22 @@ export default function Sidebar({
     }
     prevMeasureModeRef.current = measureMode;
   }, [measureMode]);
+
+  useEffect(() => {
+    if (!openSectionRequest) return;
+    if (openSectionRequest.section === "basemap") {
+      setIsBaseMapOpen(true);
+      setIsMeasureOpen(false);
+      requestAnimationFrame(() => {
+        baseMapSectionRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    } else if (openSectionRequest.section === "measure") {
+      setIsMeasureOpen(true);
+      requestAnimationFrame(() => {
+        measureSectionRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    }
+  }, [openSectionRequest]);
 
   const handleToggleBaseMapGallery = () => {
     if (!isBaseMapOpen || isMeasureOpen) {
@@ -229,15 +253,15 @@ export default function Sidebar({
 
   const groupedLayers = useMemo(() => {
     const groups = [
-      { key: "admin", title: "ADMINISTRATIVE LAYER", icon: Settings, color: "#1c4e8a", items: [] as LayerConfig[] },
-      { key: "urban", title: "URBAN DEVELOPMENT", icon: Building2, color: "#334155", items: [] as LayerConfig[] },
-      { key: "irrigation", title: "IRRIGATION LAYER", icon: Droplet, color: "#0369a1", items: [] as LayerConfig[] },
-      { key: "education", title: "EDUCATION LAYER", icon: GraduationCap, color: "#3730a3", items: [] as LayerConfig[] },
-      { key: "health", title: "HEALTH LAYER", icon: Heart, color: "#be123c", items: [] as LayerConfig[] },
-      { key: "police", title: "POLICE LAYER", icon: Shield, color: "#1e3a8a", items: [] as LayerConfig[] },
-      { key: "river", title: "RIVER LAYER", icon: Waves, color: "#0284c7", items: [] as LayerConfig[] },
-      { key: "landuse", title: "LAND-USE LAYER", icon: Trees, color: "#15803d", items: [] as LayerConfig[] },
-      { key: "other", title: "OTHER LAYERS", icon: Layers, color: "#55524c", items: [] as LayerConfig[] },
+      { key: "admin", title: "Administrative Layer", icon: Settings, color: "#0a246a", items: [] as LayerConfig[] },
+      { key: "urban", title: "Urban Development", icon: Building2, color: "#334155", items: [] as LayerConfig[] },
+      { key: "irrigation", title: "Irrigation Layer", icon: Droplet, color: "#0369a1", items: [] as LayerConfig[] },
+      { key: "education", title: "Education Layer", icon: GraduationCap, color: "#3730a3", items: [] as LayerConfig[] },
+      { key: "health", title: "Health Layer", icon: Heart, color: "#be123c", items: [] as LayerConfig[] },
+      { key: "police", title: "Police Layer", icon: Shield, color: "#1e3a8a", items: [] as LayerConfig[] },
+      { key: "river", title: "River Layer", icon: Waves, color: "#0284c7", items: [] as LayerConfig[] },
+      { key: "landuse", title: "Land-Use Layer", icon: Trees, color: "#15803d", items: [] as LayerConfig[] },
+      { key: "other", title: "Other Layers", icon: Layers, color: "#4b4b4b", items: [] as LayerConfig[] },
     ];
 
     layers.forEach((layer) => {
@@ -305,62 +329,128 @@ export default function Sidebar({
   };
 
   const renderLayerSymbol = (layer: LayerConfig) => {
+    const handleSymbolClick = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (!disabled) onOpenSymbology?.(layer.id);
+    };
+
     if (layer.type === "point") {
       return (
         <span
-          className="w-2.5 h-2.5 rounded-full inline-block shrink-0 border border-black/30"
-          style={{ backgroundColor: layer.color }}
+          role="button"
+          tabIndex={0}
+          onClick={handleSymbolClick}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenSymbology?.(layer.id);
+            }
+          }}
+          className="w-2.5 h-2.5 rounded-full inline-block shrink-0 border cursor-pointer hover:scale-125 transition-transform"
+          style={{
+            backgroundColor: layer.color,
+            borderColor: layer.strokeColor || "rgba(0,0,0,0.45)",
+            opacity: Math.max(0.25, layer.opacity),
+            boxShadow:
+              layer.color.toLowerCase() === "#ffffff" ? "0 0 0 1px rgba(0,0,0,0.45)" : undefined,
+          }}
+          title={`Open Symbology for ${layer.name}`}
         />
       );
     }
     if (layer.type === "linestring") {
       return (
         <span
-          className="w-3.5 h-[3px] inline-block shrink-0"
-          style={{ backgroundColor: layer.color }}
+          role="button"
+          tabIndex={0}
+          onClick={handleSymbolClick}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenSymbology?.(layer.id);
+            }
+          }}
+          className="w-3.5 inline-block shrink-0 cursor-pointer hover:scale-y-125 transition-transform"
+          style={{
+            borderTopWidth: `${Math.min(Math.max(layer.weight, 1.5), 5)}px`,
+            borderTopStyle: layer.dashArray ? "dashed" : "solid",
+            borderTopColor: layer.color,
+            opacity: Math.max(0.25, layer.opacity),
+            boxShadow:
+              layer.color.toLowerCase() === "#ffffff" ? "0 0 0 1px rgba(0,0,0,0.45)" : undefined,
+          }}
+          title={`Open Symbology for ${layer.name}`}
         />
       );
     }
     if (layer.type === "polygon") {
       return (
         <span
-          className="w-3 h-3 inline-block shrink-0 border-2"
+          role="button"
+          tabIndex={0}
+          onClick={handleSymbolClick}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenSymbology?.(layer.id);
+            }
+          }}
+          className="w-3 h-3 inline-block shrink-0 border-2 cursor-pointer hover:scale-110 transition-transform"
           style={{
             borderColor: layer.color,
-            backgroundColor: "transparent",
+            borderStyle: layer.dashArray ? "dashed" : "solid",
+            backgroundColor:
+              layer.fillOpacity > 0 && layer.fillColor !== "transparent"
+                ? layer.fillColor
+                : "transparent",
+            opacity: Math.max(0.25, layer.opacity),
             boxShadow:
-              layer.color.toLowerCase() === "#ffffff" ? "0 0 0 1px rgba(0,0,0,0.4)" : undefined,
+              layer.color.toLowerCase() === "#ffffff" ? "0 0 0 1px rgba(0,0,0,0.45)" : undefined,
           }}
+          title={`Open Symbology for ${layer.name}`}
         />
       );
     }
-    return <span className="w-2.5 h-2.5 inline-block shrink-0 bg-slate-400 border border-black/30" />;
+    return (
+      <span
+        role="button"
+        tabIndex={0}
+        onClick={handleSymbolClick}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onOpenSymbology?.(layer.id);
+          }
+        }}
+        className="w-2.5 h-2.5 inline-block shrink-0 border border-black/30 cursor-pointer hover:scale-110 transition-transform"
+        style={{ backgroundColor: layer.color || "#94a3b8" }}
+        title={`Open Symbology for ${layer.name}`}
+      />
+    );
   };
 
   const renderBasemapIcon = (id: string) => {
     switch (id) {
       case "osm":
-        return <MapIcon className="w-4 h-4 text-[#1c4e8a]" />;
+        return <MapIcon className="w-3.5 h-3.5 text-[#0a246a]" />;
       case "satellite":
-        return <Satellite className="w-4 h-4 text-[#15803d]" />;
+        return <Satellite className="w-3.5 h-3.5 text-[#006e1a]" />;
       case "terrain":
-        return <Mountain className="w-4 h-4 text-[#92400e]" />;
-      case "light":
-        return <Contrast className="w-4 h-4 text-[#475569]" />;
-      case "dark":
-        return <Moon className="w-4 h-4 text-[#1e293b]" />;
+        return <Mountain className="w-3.5 h-3.5 text-[#8a4b00]" />;
       default:
-        return <Globe className="w-4 h-4 text-[#b45309]" />;
+        return <Globe className="w-3.5 h-3.5 text-[#0a246a]" />;
     }
   };
 
   const renderLayerItem = (layer: LayerConfig) => (
     <div
       key={layer.id}
-      className="px-2.5 py-2 border-b border-[var(--gis-grid)] last:border-b-0 hover:bg-[var(--gis-row-hover)]"
+      className={`pl-3 pr-1.5 py-[3px] border-b border-dotted border-[var(--gis-grid)] last:border-b-0 ${
+        layer.visible ? "bg-[var(--gis-row-hover)]" : "hover:bg-[var(--gis-row-hover)]"
+      }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
           <input
             type="checkbox"
             className="gis-checkbox"
@@ -371,7 +461,7 @@ export default function Sidebar({
           {renderLayerSymbol(layer)}
           <span
             className={`text-[11px] truncate ${
-              layer.visible ? "font-bold text-[var(--gis-ink)]" : "font-medium text-[var(--gis-ink-muted)]"
+              layer.visible ? "font-bold text-[var(--gis-ink)]" : "text-[var(--gis-ink)]"
             }`}
             title={layer.name}
           >
@@ -381,7 +471,7 @@ export default function Sidebar({
         <button
           type="button"
           onClick={() => onZoomToLayer(layer.name)}
-          className="gis-btn w-5 h-5 flex items-center justify-center shrink-0"
+          className="win2k-tool-btn w-[18px] h-[18px] flex items-center justify-center shrink-0"
           title={`Zoom map to ${layer.name}`}
         >
           <Compass className="w-3 h-3" />
@@ -389,15 +479,15 @@ export default function Sidebar({
       </div>
 
       {layer.visible && (
-        <div className="flex items-center gap-2 mt-1.5 pl-5">
-          <input
-            type="color"
-            value={layer.color}
-            onChange={(e) => updateLayerColor(layer.id, e.target.value)}
-            className="w-4 h-4 p-0 border border-[var(--gis-shadow-dark)] bg-transparent cursor-pointer shrink-0"
-            title="Change layer color"
+        <div className="flex items-center gap-1.5 mt-1 pl-5">
+          <button
+            type="button"
+            onClick={() => onOpenSymbology?.(layer.id)}
+            className="w-4 h-3.5 p-0 border border-[var(--gis-shadow-dark)] cursor-pointer shrink-0 hover:scale-110 transition-transform"
+            style={{ backgroundColor: layer.color }}
+            title={`Open Symbology for ${layer.name}`}
           />
-          <Sliders className="w-3 h-3 text-[var(--gis-ink-muted)] shrink-0" />
+          <Sliders className="w-2.5 h-2.5 text-[var(--gis-ink-muted)] shrink-0" />
           <input
             type="range"
             min="0"
@@ -405,10 +495,10 @@ export default function Sidebar({
             step="0.05"
             value={layer.opacity}
             onChange={(e) => updateLayerOpacity(layer.id, parseFloat(e.target.value))}
-            className="w-full h-1.5 accent-[var(--gis-title-mid)] cursor-pointer"
+            className="w-full h-1.5 accent-[#0a246a] cursor-pointer"
             title="Adjust layer opacity"
           />
-          <span className="text-[9px] font-mono tabular-nums text-[var(--gis-ink-muted)] w-7 text-right">
+          <span className="text-[9px] font-mono tabular-nums text-[var(--gis-ink-muted)] w-6 text-right">
             {Math.round(layer.opacity * 100)}%
           </span>
         </div>
@@ -419,20 +509,20 @@ export default function Sidebar({
   if (isCollapsed) {
     return (
       <aside
-        className={`w-[30px] shrink-0 gis-panel flex flex-col items-center py-2 gap-3 select-none ${
+        className={`relative z-10 w-[28px] shrink-0 gis-panel flex flex-col items-center py-1.5 gap-2 select-none ${
           disabled ? "opacity-50 pointer-events-none" : ""
         }`}
       >
         <button
           type="button"
           onClick={() => !disabled && setIsCollapsed(false)}
-          className="gis-btn w-[22px] h-[22px] flex items-center justify-center"
-          title="Open Geo Spatial Server panel"
+          className="gis-btn w-[20px] h-[20px] flex items-center justify-center"
+          title="Open Tree Pane"
         >
-          <PanelLeftOpen className="w-3.5 h-3.5" />
+          <PanelLeftOpen className="w-3 h-3" />
         </button>
-        <span className="text-[10px] font-bold tracking-widest uppercase text-[var(--gis-ink-muted)] [writing-mode:vertical-rl] rotate-180">
-          Layers ({layers.length})
+        <span className="text-[10px] font-bold tracking-wide text-[var(--gis-ink)] [writing-mode:vertical-rl] rotate-180">
+          Tree ({layers.length})
         </span>
       </aside>
     );
@@ -440,30 +530,25 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`relative z-10 w-[254px] shrink-0 gis-panel flex flex-col h-full min-h-0 select-none ${
+      className={`relative z-10 w-[256px] shrink-0 flex flex-col h-full min-h-0 select-none ${
         disabled ? "opacity-50 pointer-events-none" : ""
       }`}
     >
-      {/* Top Server Header */}
-      <div className="px-2.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-7 h-7 flex items-center justify-center shrink-0">
-            <Globe className="w-6 h-6 text-[#1e6a6a] dark:text-teal-400" strokeWidth={1.6} />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[12px] font-bold text-[var(--gis-ink)] truncate leading-tight">
-              Geo Spatial Server
-            </div>
-            <div className="text-[10px] text-[var(--gis-ink-muted)] truncate leading-tight">
-              MongoDB Database
-            </div>
+      {/* Classic Win2000 MMC "Tree" Tab Strip */}
+      <div className="flex items-end justify-between px-[2px] pt-[2px] shrink-0">
+        <div className="flex items-end gap-[2px]">
+          <div className="bg-[var(--gis-chrome)] border-t border-l border-[var(--gis-highlight)] border-r border-r-[var(--gis-shadow-dark)] px-2.5 py-[2px] text-[11px] font-normal text-[var(--gis-ink)] relative top-[1px] z-10">
+            Tree
+          </div>
+          <div className="px-2 py-[2px] text-[10px] text-[var(--gis-ink-muted)] font-mono tabular-nums">
+            {totalFeatures.toLocaleString()} items
           </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-[2px] pb-[2px]">
           <button
             type="button"
             onClick={() => toggleAllLayers(!anyLayerActive)}
-            className="gis-btn w-[22px] h-[22px] flex items-center justify-center"
+            className="win2k-tool-btn w-[18px] h-[18px] flex items-center justify-center"
             title={anyLayerActive ? "Hide all layers" : "Show all layers"}
           >
             {anyLayerActive ? (
@@ -475,244 +560,239 @@ export default function Sidebar({
           <button
             type="button"
             onClick={() => setIsCollapsed(true)}
-            className="gis-btn w-[22px] h-[22px] flex items-center justify-center"
-            title="Collapse Layers pane"
+            className="win2k-tool-btn w-[18px] h-[18px] flex items-center justify-center"
+            title="Collapse Tree pane"
           >
             <X className="w-3 h-3" />
           </button>
         </div>
       </div>
 
-      <div className="gis-divider-h mx-1.5" />
-
-      {/* Scrollable Middle */}
-      <div className="flex-1 overflow-y-auto gis-scroll p-2 space-y-2.5 min-h-0">
-        {/* Layers Section Title */}
-        <div className="flex items-center justify-between px-0.5 pt-0.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--gis-ink)]">
-            <Layers className="w-3.5 h-3.5 text-[var(--gis-ink-muted)]" />
-            <span>
-              LAYERS <span className="font-mono tabular-nums">[{layers.length}]</span>
-            </span>
-          </div>
-          <span className="text-[10px] font-bold text-[var(--gis-link)] font-mono tabular-nums">
-            {totalFeatures.toLocaleString()} Geometries Loaded
+      {/* Sunken White MMC Tree View Container */}
+      <div className="flex-1 min-h-0 gis-sunken bg-[var(--gis-well)] overflow-y-auto gis-scroll p-1.5 text-[11px]">
+        {/* Root Node (like "Computer Management (Local)") */}
+        <button
+          type="button"
+          onClick={() => setIsRootOpen((p) => !p)}
+          className="w-full flex items-center gap-1.5 py-[2px] px-1 text-left cursor-pointer hover:bg-[var(--gis-row-hover)]"
+        >
+          <TreeBox expanded={isRootOpen} />
+          <Monitor className="w-3.5 h-3.5 text-[#0a246a] dark:text-[#8bb4f8] shrink-0" />
+          <span className="font-bold text-[var(--gis-ink)] truncate">
+            Pithoragarh GIS (Local)
           </span>
-        </div>
+        </button>
 
-        {/* Layer Groups */}
-        {groupedLayers.length > 0 ? (
-          <div className="space-y-1.5">
-            {groupedLayers.map((group) => {
-              const Icon = group.icon;
-              const isOpen = openGroups[group.key];
-              return (
-                <div key={group.key} className="gis-raised">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(group.key)}
-                    className="w-full px-2 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--gis-chrome-light)]"
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: group.color }} />
-                      <span className="text-[10px] font-bold text-[var(--gis-ink)] truncate">
-                        {group.title} ({group.items.length})
-                      </span>
-                    </span>
-                    {isOpen ? (
-                      <ChevronDown className="w-3 h-3 text-[var(--gis-ink-muted)] shrink-0" />
-                    ) : (
-                      <ChevronRight className="w-3 h-3 text-[var(--gis-ink-muted)] shrink-0" />
-                    )}
-                  </button>
-                  {isOpen && (
-                    <div className="gis-sunken m-1 max-h-52 overflow-y-auto gis-scroll">
-                      {group.items.map(renderLayerItem)}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="gis-sunken p-2.5 text-[10px] text-[var(--gis-ink-muted)] leading-snug">
-            No vector layers loaded from MongoDB. Use <strong>Base Map Gallery</strong>,{" "}
-            <strong>Spatial Measurements</strong>, or the district towns table to explore.
-          </div>
-        )}
-
-        <div className="gis-divider-h" />
-
-        {/* Base Map Gallery */}
-        <div ref={baseMapSectionRef} className="space-y-1.5 relative z-10">
-          <button
-            type="button"
-            onClick={handleToggleBaseMapGallery}
-            aria-expanded={isBaseMapOpen}
-            className="w-full px-1 py-1 flex items-center gap-1.5 text-left cursor-pointer hover:bg-[var(--gis-chrome-light)]"
-          >
-            <Globe className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
-            <span className="text-[11px] font-bold text-[var(--gis-ink)]">
-              BASE MAP GALLERY
-            </span>
-            {isBaseMapOpen ? (
-              <ChevronDown className="w-3 h-3 text-[var(--gis-ink-muted)]" />
-            ) : (
-              <ChevronRight className="w-3 h-3 text-[var(--gis-ink-muted)]" />
-            )}
-          </button>
-
-          {isBaseMapOpen && (
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-              {baseMaps.map((map) => {
-                const isSelected = activeBaseMap === map.id;
+        {isRootOpen && (
+          <div className="ml-[5px] pl-[9px] border-l border-dotted border-[var(--gis-shadow)] mt-0.5 space-y-0.5">
+            {/* Layer Groups Tree */}
+            {groupedLayers.length > 0 ? (
+              groupedLayers.map((group) => {
+                const Icon = group.icon;
+                const isOpen = openGroups[group.key];
                 return (
-                  <button
-                    key={map.id}
-                    type="button"
-                    onClick={() => setBaseMap(map.id)}
-                    title={map.desc}
-                    className={`gis-btn p-1.5 flex items-center gap-1.5 text-left ${
-                      isSelected ? "gis-btn-active bg-[var(--gis-accent-soft)]" : ""
-                    }`}
-                  >
-                    {renderBasemapIcon(map.id)}
-                    <span
-                      className={`text-[10px] truncate ${
-                        isSelected ? "font-bold text-[var(--gis-link)]" : "font-medium"
-                      }`}
-                    >
-                      {BASEMAP_LABEL[map.id] || map.name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Spatial Measurements */}
-        <div className="space-y-1.5 relative z-10">
-          <button
-            type="button"
-            onClick={handleToggleMeasureSection}
-            aria-expanded={isMeasureOpen}
-            className="w-full px-1 py-1 flex items-center gap-1.5 text-left cursor-pointer hover:bg-[var(--gis-chrome-light)]"
-          >
-            <Ruler className="w-3.5 h-3.5 text-[#be123c] shrink-0" />
-            <span className="text-[11px] font-bold text-[var(--gis-ink)]">
-              SPATIAL MEASUREMENTS
-            </span>
-            {isMeasureOpen ? (
-              <ChevronDown className="w-3 h-3 text-[var(--gis-ink-muted)]" />
-            ) : (
-              <ChevronRight className="w-3 h-3 text-[var(--gis-ink-muted)]" />
-            )}
-          </button>
-
-          {isMeasureOpen && (
-            <div className="gis-raised p-2 space-y-2">
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMeasureMode(measureMode === "distance" ? "none" : "distance");
-                    setMeasurePoints([]);
-                  }}
-                  className={`gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-1 ${
-                    measureMode === "distance" ? "gis-btn-active text-[var(--gis-link)]" : ""
-                  }`}
-                >
-                  <Ruler className="w-3 h-3" />
-                  <span>Line</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMeasureMode(measureMode === "area" ? "none" : "area");
-                    setMeasurePoints([]);
-                  }}
-                  className={`gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-1 ${
-                    measureMode === "area" ? "gis-btn-active text-[var(--gis-link)]" : ""
-                  }`}
-                >
-                  <Square className="w-2.5 h-2.5" />
-                  <span>Area</span>
-                </button>
-              </div>
-
-              {measureMode === "none" ? (
-                <div className="gis-sunken p-2 text-[10px] text-[var(--gis-ink-muted)]">
-                  Pick Line or Area, then click points on the map.
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <div className="gis-sunken p-2">
-                    <div className="text-[9px] uppercase font-bold text-[var(--gis-ink-muted)]">
-                      {measureMode === "distance" ? "Cumulative Distance" : "Enclosed Area"}
-                    </div>
-                    <div className="text-[12px] font-bold font-mono tabular-nums text-[var(--gis-link)]">
-                      {measureMode === "distance"
-                        ? formatDistance(totalDistanceMeters)
-                        : measurePoints.length >= 3
-                        ? formatArea(polygonAreaSqMeters)
-                        : "Place ≥ 3 points"}
-                    </div>
-                    <div className="text-[9px] text-[var(--gis-ink-muted)] font-mono">
-                      Vertices: {measurePoints.length}
-                    </div>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {measurePoints.length > 0 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setMeasurePoints((prev) => prev.slice(0, -1))}
-                          className="gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-1"
-                        >
-                          <Undo className="w-3 h-3" />
-                          Undo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMeasurePoints([])}
-                          className="gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-1 text-[var(--gis-status-err)]"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          Clear
-                        </button>
-                      </>
-                    )}
+                  <div key={group.key}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setMeasureMode("none");
-                        setMeasurePoints([]);
-                      }}
-                      className="gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-1"
-                      title="Exit spatial measurement mode"
+                      onClick={() => toggleGroup(group.key)}
+                      className="w-full py-[2px] px-1 flex items-center gap-1.5 text-left cursor-pointer hover:bg-[var(--gis-row-hover)]"
                     >
-                      <X className="w-3 h-3" />
-                      Stop
+                      <TreeBox expanded={isOpen} />
+                      {isOpen ? (
+                        <FolderOpen className="w-3.5 h-3.5 text-[#d4a017] shrink-0" />
+                      ) : (
+                        <Folder className="w-3.5 h-3.5 text-[#d4a017] shrink-0" />
+                      )}
+                      <Icon className="w-3 h-3 shrink-0" style={{ color: group.color }} />
+                      <span className="text-[11px] text-[var(--gis-ink)] truncate">
+                        {group.title} ({group.items.length})
+                      </span>
                     </button>
+                    {isOpen && (
+                      <div className="ml-[5px] pl-[8px] border-l border-dotted border-[var(--gis-shadow)]">
+                        {group.items.map(renderLayerItem)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <div className="ml-2 my-1 win2k-tooltip px-2 py-1.5 text-[10px] leading-snug">
+                No vector layers loaded from database. Use <strong>Base Map Gallery</strong> or{" "}
+                <strong>Spatial Measurements</strong> below to explore District Pithoragarh.
+              </div>
+            )}
+
+            {/* Base Map Gallery Node */}
+            <div ref={baseMapSectionRef} className="pt-1 relative z-10">
+              <button
+                type="button"
+                onClick={handleToggleBaseMapGallery}
+                aria-expanded={isBaseMapOpen}
+                className={`w-full py-[2px] px-1 flex items-center gap-1.5 text-left cursor-pointer ${
+                  isBaseMapOpen
+                    ? "bg-[var(--gis-selection-bg)] text-[var(--gis-selection-ink)]"
+                    : "hover:bg-[var(--gis-row-hover)] text-[var(--gis-ink)]"
+                }`}
+              >
+                <TreeBox expanded={isBaseMapOpen} />
+                <Globe
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isBaseMapOpen ? "text-[#a6caf0]" : "text-[#006e1a]"
+                  }`}
+                />
+                <span className="font-bold truncate">Base Map Gallery</span>
+              </button>
+
+              {isBaseMapOpen && (
+                <div className="ml-[5px] pl-[9px] border-l border-dotted border-[var(--gis-shadow)] pt-1.5 pb-1 pr-1">
+                  <div className="grid grid-cols-3 gap-1">
+                    {baseMaps.map((map) => {
+                      const isSelected = activeBaseMap === map.id;
+                      return (
+                        <button
+                          key={map.id}
+                          type="button"
+                          onClick={() => setBaseMap(map.id)}
+                          title={map.desc}
+                          className={`gis-btn px-1 py-1.5 flex flex-col items-center justify-center gap-1 text-center ${
+                            isSelected ? "gis-btn-active font-bold text-[var(--gis-link)]" : ""
+                          }`}
+                        >
+                          {renderBasemapIcon(map.id)}
+                          <span className="text-[10px] leading-none truncate w-full">
+                            {BASEMAP_LABEL[map.id] || map.name}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </div>
-          )}
-        </div>
+
+            {/* Spatial Measurements Node (with On-Screen-Keyboard inspired deep-navy keypad!) */}
+            <div ref={measureSectionRef} className="pt-0.5 pb-1 relative z-10">
+              <button
+                type="button"
+                onClick={handleToggleMeasureSection}
+                aria-expanded={isMeasureOpen}
+                className={`w-full py-[2px] px-1 flex items-center gap-1.5 text-left cursor-pointer ${
+                  isMeasureOpen
+                    ? "bg-[var(--gis-selection-bg)] text-[var(--gis-selection-ink)]"
+                    : "hover:bg-[var(--gis-row-hover)] text-[var(--gis-ink)]"
+                }`}
+              >
+                <TreeBox expanded={isMeasureOpen} />
+                <Ruler
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isMeasureOpen ? "text-[#a6caf0]" : "text-[#a40000]"
+                  }`}
+                />
+                <span className="font-bold truncate">Spatial Measurements</span>
+              </button>
+
+              {isMeasureOpen && (
+                <div className="ml-[5px] pl-[9px] border-l border-dotted border-[var(--gis-shadow)] pt-1.5 pb-1 pr-1">
+                  <div className="win2k-keypad p-1.5 space-y-1.5">
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMeasureMode(measureMode === "distance" ? "none" : "distance");
+                          setMeasurePoints([]);
+                        }}
+                        className={`gis-btn py-1 px-1.5 text-[10px] font-bold flex items-center justify-center gap-1 ${
+                          measureMode === "distance" ? "gis-btn-active text-[#0a246a]" : ""
+                        }`}
+                      >
+                        <Ruler className="w-3 h-3" />
+                        <span>Line</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMeasureMode(measureMode === "area" ? "none" : "area");
+                          setMeasurePoints([]);
+                        }}
+                        className={`gis-btn py-1 px-1.5 text-[10px] font-bold flex items-center justify-center gap-1 ${
+                          measureMode === "area" ? "gis-btn-active text-[#0a246a]" : ""
+                        }`}
+                      >
+                        <Square className="w-2.5 h-2.5" />
+                        <span>Area</span>
+                      </button>
+                    </div>
+
+                    {measureMode === "none" ? (
+                      <div className="win2k-tooltip p-1.5 text-[10px] leading-tight">
+                        Pick Line or Area, then click points on the map.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="win2k-tooltip p-1.5">
+                          <div className="text-[9px] uppercase font-bold text-[#4b4b4b]">
+                            {measureMode === "distance" ? "Distance" : "Area"} · {measurePoints.length} pts
+                          </div>
+                          <div className="text-[12px] font-bold font-mono tabular-nums text-[#0a246a]">
+                            {measureMode === "distance"
+                              ? formatDistance(totalDistanceMeters)
+                              : measurePoints.length >= 3
+                              ? formatArea(polygonAreaSqMeters)
+                              : "Place ≥ 3 points"}
+                          </div>
+                        </div>
+                        <div className="flex gap-1">
+                          {measurePoints.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setMeasurePoints((prev) => prev.slice(0, -1))}
+                                className="gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-0.5"
+                              >
+                                <Undo className="w-2.5 h-2.5" />
+                                Undo
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setMeasurePoints([])}
+                                className="gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-0.5 text-[#a40000]"
+                              >
+                                <Trash2 className="w-2.5 h-2.5" />
+                                Clear
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMeasureMode("none");
+                              setMeasurePoints([]);
+                            }}
+                            className="gis-btn flex-1 py-1 text-[10px] font-bold flex items-center justify-center gap-0.5"
+                            title="Exit spatial measurement mode"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                            Stop
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Pinned Bottom Metadata Footer */}
-      <div className="gis-divider-h mx-1.5" />
-      <div className="px-3 py-2 text-[10px] space-y-0.5 shrink-0">
-        <div className="flex items-center justify-between">
-          <span className="text-[var(--gis-ink-muted)]">State Code (Uttarakhand):</span>
-          <strong className="font-mono tabular-nums text-[var(--gis-ink)]">05</strong>
+      {/* Bottom Sunken Metadata Strip */}
+      <div className="pt-[2px] flex gap-[2px] shrink-0 text-[10px]">
+        <div className="win2k-tray flex-1 px-1.5 py-[2px] truncate">
+          State: <strong className="font-mono tabular-nums">05</strong>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-[var(--gis-ink-muted)]">District (Pithoragarh):</span>
-          <strong className="font-mono tabular-nums text-[var(--gis-ink)]">062</strong>
+        <div className="win2k-tray flex-1 px-1.5 py-[2px] truncate">
+          District: <strong className="font-mono tabular-nums">062</strong>
         </div>
       </div>
     </aside>

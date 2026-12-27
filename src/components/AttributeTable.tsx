@@ -9,7 +9,7 @@ import {
   Table,
   Globe,
   PanelRightOpen,
-  Layers,
+  MapPin,
 } from "lucide-react";
 
 interface AttributeTableProps {
@@ -190,20 +190,20 @@ export default function AttributeTable({
   if (isCollapsed) {
     return (
       <aside
-        className={`w-[30px] shrink-0 gis-panel flex flex-col items-center py-2 gap-3 select-none ${
+        className={`relative z-10 w-[28px] shrink-0 gis-panel flex flex-col items-center py-1.5 gap-2 select-none ${
           disabled ? "opacity-50 pointer-events-none" : ""
         }`}
       >
         <button
           type="button"
           onClick={() => !disabled && setIsCollapsed(false)}
-          className="gis-btn w-[22px] h-[22px] flex items-center justify-center"
+          className="gis-btn w-[20px] h-[20px] flex items-center justify-center"
           title="Open Attribute Table"
         >
-          <PanelRightOpen className="w-3.5 h-3.5" />
+          <PanelRightOpen className="w-3 h-3" />
         </button>
-        <span className="text-[10px] font-bold tracking-widest uppercase text-[var(--gis-ink-muted)] [writing-mode:vertical-rl]">
-          Attribute Table
+        <span className="text-[10px] font-bold tracking-wide text-[var(--gis-ink)] [writing-mode:vertical-rl]">
+          Attributes
         </span>
       </aside>
     );
@@ -211,40 +211,34 @@ export default function AttributeTable({
 
   return (
     <aside
-      className={`w-[350px] shrink-0 gis-panel flex flex-col h-full min-h-0 select-none ${
+      className={`relative z-10 w-[346px] shrink-0 flex flex-col h-full min-h-0 select-none ${
         disabled ? "opacity-50 pointer-events-none" : ""
       }`}
     >
-      {/* Pane Header */}
-      <div className="px-2.5 py-2 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <Table className="w-4 h-4 text-[var(--gis-ink)] shrink-0" strokeWidth={1.8} />
-          <div className="min-w-0">
-            <div className="text-[13px] font-bold text-[var(--gis-ink)] truncate leading-tight">
-              Attribute Table
-            </div>
-            <div className="text-[10px] text-[var(--gis-ink-muted)] truncate leading-tight">
-              Explore feature details, properties, and stats
-            </div>
+      {/* Classic Win2000 MMC Detail Pane Header Bar */}
+      <div className="flex items-end justify-between px-[2px] pt-[2px] shrink-0">
+        <div className="flex items-end gap-[2px] min-w-0">
+          <div className="bg-[var(--gis-chrome)] border-t border-l border-[var(--gis-highlight)] border-r border-r-[var(--gis-shadow-dark)] px-2.5 py-[2px] text-[11px] font-normal text-[var(--gis-ink)] flex items-center gap-1.5 relative top-[1px] z-10 truncate">
+            <Table className="w-3 h-3 text-[#0a246a] dark:text-[#8bb4f8] shrink-0" />
+            <span className="truncate">Attribute Table</span>
+          </div>
+          <div className="px-2 py-[2px] text-[10px] text-[var(--gis-ink-muted)] font-mono tabular-nums whitespace-nowrap">
+            {totalCount} · {filteredCount} shown · {selectedCount} sel
           </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-[2px] pb-[2px] shrink-0">
           <button
             type="button"
             onClick={() => setIsFilterOpen((prev) => !prev)}
-            className="gis-btn w-[22px] h-[22px] flex items-center justify-center"
+            className="win2k-tool-btn w-[18px] h-[18px] flex items-center justify-center"
             title={isFilterOpen ? "Hide search filter" : "Show search filter"}
           >
-            {isFilterOpen ? (
-              <ChevronUp className="w-3 h-3" />
-            ) : (
-              <ChevronDown className="w-3 h-3" />
-            )}
+            {isFilterOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
           <button
             type="button"
             onClick={() => setIsCollapsed(true)}
-            className="gis-btn w-[22px] h-[22px] flex items-center justify-center"
+            className="win2k-tool-btn w-[18px] h-[18px] flex items-center justify-center"
             title="Collapse Attribute Table"
           >
             <X className="w-3 h-3" />
@@ -252,30 +246,26 @@ export default function AttributeTable({
         </div>
       </div>
 
-      {isFilterOpen && (
-        <div className="px-2 pb-2 shrink-0">
-          <div className="relative flex items-center">
-            <Search className="w-3 h-3 text-[var(--gis-ink-muted)] absolute left-2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder={currentLayer ? `Search in ${currentLayer.name}...` : "Filter towns..."}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full gis-sunken pl-6 pr-2 py-1 text-[11px] text-[var(--gis-ink)] placeholder:text-[var(--gis-ink-muted)] focus:outline-none"
-            />
+      {/* Sunken List Frame */}
+      <div className="flex-1 min-h-0 flex flex-col gis-sunken bg-[var(--gis-well)] overflow-hidden">
+        {/* Optional Filter Bar */}
+        {isFilterOpen && (
+          <div className="p-1.5 bg-[var(--gis-chrome)] border-b border-[var(--gis-shadow)] shrink-0">
+            <div className="relative flex items-center">
+              <Search className="w-3 h-3 text-[var(--gis-ink-muted)] absolute left-2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder={currentLayer ? `Search in ${currentLayer.name}...` : "Filter towns..."}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full gis-sunken pl-6 pr-2 py-0.5 text-[11px] text-[var(--gis-ink)] placeholder:text-[var(--gis-ink-muted)] focus:outline-none"
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <div className="gis-divider-h mx-1.5" />
-
-      {/* Active Layers Switcher */}
-      <div className="px-2.5 py-2 space-y-1.5 shrink-0">
-        <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--gis-ink-muted)] tracking-wide">
-          <Layers className="w-3 h-3" />
-          <span>ACTIVE LAYERS ({currentLayer ? activeLayersWithData.length : 1})</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
+        {/* Active Layer Switcher Strip */}
+        <div className="px-1.5 py-1 bg-[var(--gis-chrome)] border-b border-[var(--gis-shadow)] flex flex-wrap items-center gap-1 shrink-0">
           {currentLayer ? (
             activeLayersWithData.map((layer) => {
               const isSelected = currentLayer.id === layer.id;
@@ -284,248 +274,216 @@ export default function AttributeTable({
                   key={layer.id}
                   type="button"
                   onClick={() => setSelectedLayerName(layer.name)}
-                  className={`gis-btn px-2 py-[2px] text-[10px] flex items-center gap-1.5 ${
-                    isSelected ? "gis-btn-active font-bold text-[var(--gis-ink)]" : ""
+                  className={`gis-btn px-2 py-[1px] text-[10px] flex items-center gap-1 max-w-[160px] ${
+                    isSelected ? "gis-btn-active font-bold text-[var(--gis-link)]" : ""
                   }`}
                 >
-                  <span className="truncate max-w-[140px]">{layer.name}</span>
-                  <input
-                    type="checkbox"
-                    readOnly
-                    checked={isSelected}
-                    className="gis-checkbox pointer-events-none w-[11px] h-[11px]"
-                  />
+                  <span className="truncate">{layer.name}</span>
                 </button>
               );
             })
           ) : (
-            <div className="gis-raised px-2 py-[2px] text-[10px] font-semibold flex items-center gap-1.5 text-[var(--gis-ink)]">
-              <span>District_Towns</span>
-              <input
-                type="checkbox"
-                readOnly
-                checked
-                className="gis-checkbox pointer-events-none w-[11px] h-[11px]"
-              />
+            <div className="gis-btn-active px-2 py-[1px] text-[10px] font-bold text-[var(--gis-ink)]">
+              District_Towns
             </div>
           )}
         </div>
-      </div>
 
-      {/* Totals Strip */}
-      <div className="px-2.5 pb-1.5 flex items-center justify-between text-[10px] font-bold shrink-0">
-        <span>
-          Total: <span className="font-mono tabular-nums">{totalCount}</span>
-        </span>
-        <span>
-          Filtered: <span className="font-mono tabular-nums">{filteredCount}</span>
-        </span>
-        <span>
-          Selected: <span className="font-mono tabular-nums">{selectedCount}</span>
-        </span>
-      </div>
-
-      {/* Full-Height Classic Spreadsheet Table */}
-      <div className="flex-1 min-h-0 mx-1.5 mb-1.5 gis-sunken overflow-auto gis-scroll bg-[var(--gis-well)]">
-        <table className="w-full text-left text-[11px] border-collapse">
-          <thead className="sticky top-0 z-10">
-            <tr className="bg-[var(--gis-chrome)] text-[var(--gis-ink)]">
-              <th className="py-1.5 px-2 text-center border-r border-b border-[var(--gis-shadow)] font-bold w-8 text-[10px]">
-                #
-              </th>
-              <th className="py-1.5 px-2 border-r border-b border-[var(--gis-shadow)] font-bold w-[68px] text-[10px]">
-                LOCATE
-              </th>
-              {currentLayer ? (
-                columnKeys.map((key) => (
-                  <th
-                    key={key}
-                    className="py-1.5 px-2 border-r border-b border-[var(--gis-shadow)] font-bold uppercase whitespace-nowrap text-[10px]"
-                  >
-                    {key}
-                  </th>
-                ))
-              ) : (
-                <>
-                  <th className="py-1.5 px-2 border-r border-b border-[var(--gis-shadow)] font-bold text-[10px]">
-                    NAME
-                  </th>
-                  <th className="py-1.5 px-2 border-r border-b border-[var(--gis-shadow)] font-bold text-[10px]">
-                    DISTRICT
-                  </th>
-                  <th className="py-1.5 px-2 border-r border-b border-[var(--gis-shadow)] font-bold text-[10px]">
-                    STATE
-                  </th>
-                  <th className="py-1.5 px-2 border-b border-[var(--gis-shadow)] font-bold text-[10px] whitespace-nowrap">
-                    DISTRICT_CODE
-                  </th>
-                </>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {currentLayer
-              ? paginatedFeatures.map((feat, itemIndex) => {
-                  const index = (currentPage - 1) * 50 + itemIndex;
-                  const isSelected = selectedFeature?.id === feat.id;
-                  return (
-                    <tr
-                      key={feat.id}
-                      onClick={() => onFeatureSelect(feat)}
-                      className={`h-[26px] cursor-pointer ${
-                        isSelected
-                          ? "bg-[var(--gis-accent-soft)] text-[var(--gis-ink)] font-semibold"
-                          : "bg-[var(--gis-well)] text-[var(--gis-ink)] hover:bg-[var(--gis-row-hover)]"
-                      }`}
-                    >
-                      <td className="px-2 text-center font-mono tabular-nums text-[10px] border-r border-b border-[var(--gis-grid)]">
-                        {index + 1}
-                      </td>
-                      <td className="px-1.5 border-r border-b border-[var(--gis-grid)]">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onFeatureSelect(feat);
-                          }}
-                          className="gis-btn px-1.5 py-[1px] text-[10px] font-bold flex items-center gap-1"
-                        >
-                          <Search className="w-2.5 h-2.5" />
-                          <span>Zoom</span>
-                        </button>
-                      </td>
-                      {columnKeys.map((k) => {
-                        const val = feat.properties[k];
-                        return (
-                          <td
-                            key={k}
-                            className="px-2 border-r border-b border-[var(--gis-grid)] whitespace-nowrap max-w-[130px] truncate"
-                            title={String(val ?? "")}
-                          >
-                            {val !== undefined && val !== null
-                              ? typeof val === "number"
-                                ? Number.isInteger(val)
-                                  ? val
-                                  : val.toFixed(4)
-                                : String(val)
-                              : "-"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })
-              : filteredKeyPlaces.map((place) => {
-                  const isSelected = selectedKeyPlaceId === place.id;
-                  return (
-                    <tr
-                      key={place.id}
-                      onClick={() => onSelectKeyPlace?.(place)}
-                      className={`h-[26px] cursor-pointer ${
-                        isSelected
-                          ? "bg-[var(--gis-accent-soft)] text-[var(--gis-ink)] font-semibold"
-                          : "bg-[var(--gis-well)] text-[var(--gis-ink)] hover:bg-[var(--gis-row-hover)]"
-                      }`}
-                    >
-                      <td className="px-2 text-center font-mono tabular-nums text-[10px] border-r border-b border-[var(--gis-grid)]">
-                        {place.rank}
-                      </td>
-                      <td className="px-1.5 border-r border-b border-[var(--gis-grid)]">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectKeyPlace?.(place);
-                          }}
-                          className="gis-btn px-1.5 py-[1px] text-[10px] font-bold flex items-center gap-1"
-                        >
-                          <Search className="w-2.5 h-2.5" />
-                          <span>Zoom</span>
-                        </button>
-                      </td>
-                      <td className="px-2 border-r border-b border-[var(--gis-grid)] whitespace-nowrap">
-                        {place.name}
-                      </td>
-                      <td className="px-2 border-r border-b border-[var(--gis-grid)] whitespace-nowrap">
-                        Pithoragarh
-                      </td>
-                      <td className="px-2 border-r border-b border-[var(--gis-grid)] font-mono tabular-nums">
-                        05
-                      </td>
-                      <td className="px-2 border-b border-[var(--gis-grid)] font-mono tabular-nums">
-                        062
-                      </td>
-                    </tr>
-                  );
-                })}
-
-            {/* Classic desktop trailing blank spreadsheet grid rows */}
-            {Array.from({ length: fillerCount }).map((_, idx) => (
-              <tr key={`empty-${idx}`} className="h-[26px] bg-[var(--gis-well)]">
-                <td className="border-r border-b border-[var(--gis-grid)]" />
-                <td className="border-r border-b border-[var(--gis-grid)]" />
+        {/* Classic Win2000 ListView Spreadsheet Table (matching Volume / Layout / Type / File System) */}
+        <div className="flex-1 min-h-0 overflow-auto gis-scroll bg-[var(--gis-well)]">
+          <table className="w-full text-left text-[11px] border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr>
+                <th className="gis-raised py-[3px] px-2 text-center font-normal text-[11px] text-[var(--gis-ink)] w-8 whitespace-nowrap">
+                  #
+                </th>
+                <th className="gis-raised py-[3px] px-2 font-normal text-[11px] text-[var(--gis-ink)] w-[66px] whitespace-nowrap">
+                  Locate
+                </th>
                 {currentLayer ? (
-                  columnKeys.map((k) => (
-                    <td key={k} className="border-r border-b border-[var(--gis-grid)]" />
+                  columnKeys.map((key) => (
+                    <th
+                      key={key}
+                      className="gis-raised py-[3px] px-2 font-normal text-[11px] text-[var(--gis-ink)] whitespace-nowrap"
+                    >
+                      {key}
+                    </th>
                   ))
                 ) : (
                   <>
-                    <td className="border-r border-b border-[var(--gis-grid)]" />
-                    <td className="border-r border-b border-[var(--gis-grid)]" />
-                    <td className="border-r border-b border-[var(--gis-grid)]" />
-                    <td className="border-b border-[var(--gis-grid)]" />
+                    <th className="gis-raised py-[3px] px-2 font-normal text-[11px] text-[var(--gis-ink)]">
+                      Name
+                    </th>
+                    <th className="gis-raised py-[3px] px-2 font-normal text-[11px] text-[var(--gis-ink)]">
+                      District
+                    </th>
+                    <th className="gis-raised py-[3px] px-2 font-normal text-[11px] text-[var(--gis-ink)]">
+                      State
+                    </th>
+                    <th className="gis-raised py-[3px] px-2 font-normal text-[11px] text-[var(--gis-ink)] whitespace-nowrap">
+                      Code
+                    </th>
                   </>
                 )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {currentLayer
+                ? paginatedFeatures.map((feat, itemIndex) => {
+                    const index = (currentPage - 1) * 50 + itemIndex;
+                    const isSelected = selectedFeature?.id === feat.id;
+                    return (
+                      <tr
+                        key={feat.id}
+                        onClick={() => onFeatureSelect(feat)}
+                        className={`h-[22px] cursor-pointer ${
+                          isSelected
+                            ? "bg-[var(--gis-selection-bg)] text-[var(--gis-selection-ink)]"
+                            : "bg-[var(--gis-well)] text-[var(--gis-ink)] hover:bg-[var(--gis-row-hover)]"
+                        }`}
+                      >
+                        <td className="px-2 text-center font-mono tabular-nums text-[10px] border-r border-b border-[var(--gis-grid)]">
+                          {index + 1}
+                        </td>
+                        <td className="px-1 border-r border-b border-[var(--gis-grid)]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onFeatureSelect(feat);
+                            }}
+                            className="gis-btn px-1.5 py-[0px] text-[10px] flex items-center gap-0.5 text-[var(--gis-ink)]"
+                          >
+                            <MapPin className="w-2.5 h-2.5" />
+                            <span>Zoom</span>
+                          </button>
+                        </td>
+                        {columnKeys.map((k) => {
+                          const val = feat.properties[k];
+                          return (
+                            <td
+                              key={k}
+                              className="px-2 border-r border-b border-[var(--gis-grid)] whitespace-nowrap max-w-[130px] truncate"
+                              title={String(val ?? "")}
+                            >
+                              {val !== undefined && val !== null
+                                ? typeof val === "number"
+                                  ? Number.isInteger(val)
+                                    ? val
+                                    : val.toFixed(4)
+                                  : String(val)
+                                : "-"}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })
+                : filteredKeyPlaces.map((place) => {
+                    const isSelected = selectedKeyPlaceId === place.id;
+                    return (
+                      <tr
+                        key={place.id}
+                        onClick={() => onSelectKeyPlace?.(place)}
+                        className={`h-[22px] cursor-pointer ${
+                          isSelected
+                            ? "bg-[var(--gis-selection-bg)] text-[var(--gis-selection-ink)]"
+                            : "bg-[var(--gis-well)] text-[var(--gis-ink)] hover:bg-[var(--gis-row-hover)]"
+                        }`}
+                      >
+                        <td className="px-2 text-center font-mono tabular-nums text-[10px] border-r border-b border-[var(--gis-grid)]">
+                          {place.rank}
+                        </td>
+                        <td className="px-1 border-r border-b border-[var(--gis-grid)]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectKeyPlace?.(place);
+                            }}
+                            className="gis-btn px-1.5 py-[0px] text-[10px] flex items-center gap-0.5 text-[var(--gis-ink)]"
+                          >
+                            <MapPin className="w-2.5 h-2.5" />
+                            <span>Zoom</span>
+                          </button>
+                        </td>
+                        <td className="px-2 border-r border-b border-[var(--gis-grid)] whitespace-nowrap">
+                          {place.name}
+                        </td>
+                        <td className="px-2 border-r border-b border-[var(--gis-grid)] whitespace-nowrap">
+                          Pithoragarh
+                        </td>
+                        <td className="px-2 border-r border-b border-[var(--gis-grid)] font-mono tabular-nums">
+                          05
+                        </td>
+                        <td className="px-2 border-b border-[var(--gis-grid)] font-mono tabular-nums">
+                          062
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+              {/* Classic trailing blank list rows */}
+              {Array.from({ length: fillerCount }).map((_, idx) => (
+                <tr key={`empty-${idx}`} className="h-[22px] bg-[var(--gis-well)]">
+                  <td className="border-r border-b border-[var(--gis-grid)]" />
+                  <td className="border-r border-b border-[var(--gis-grid)]" />
+                  {currentLayer ? (
+                    columnKeys.map((k) => (
+                      <td key={k} className="border-r border-b border-[var(--gis-grid)]" />
+                    ))
+                  ) : (
+                    <>
+                      <td className="border-r border-b border-[var(--gis-grid)]" />
+                      <td className="border-r border-b border-[var(--gis-grid)]" />
+                      <td className="border-r border-b border-[var(--gis-grid)]" />
+                      <td className="border-b border-[var(--gis-grid)]" />
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Bar */}
+        {currentLayer && filteredFeatures.length > 50 && (
+          <div className="px-2 py-1 bg-[var(--gis-chrome)] border-t border-[var(--gis-shadow)] flex items-center justify-between text-[10px] shrink-0">
+            <span className="font-mono tabular-nums text-[var(--gis-ink-muted)]">
+              {(currentPage - 1) * 50 + 1}–{Math.min(currentPage * 50, filteredFeatures.length)} of{" "}
+              {filteredFeatures.length}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={currentPage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="gis-btn px-2 py-[1px] text-[10px]"
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                disabled={currentPage >= Math.ceil(filteredFeatures.length / 50)}
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(Math.ceil(filteredFeatures.length / 50), p + 1))
+                }
+                className="gis-btn px-2 py-[1px] text-[10px]"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Pagination Bar */}
-      {currentLayer && filteredFeatures.length > 50 && (
-        <div className="px-2 pb-1.5 flex items-center justify-between text-[10px] shrink-0">
-          <span className="font-mono tabular-nums text-[var(--gis-ink-muted)]">
-            {(currentPage - 1) * 50 + 1}–{Math.min(currentPage * 50, filteredFeatures.length)} of{" "}
-            {filteredFeatures.length}
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="gis-btn px-2 py-[1px] text-[9px] font-bold"
-            >
-              Prev
-            </button>
-            <button
-              type="button"
-              disabled={currentPage >= Math.ceil(filteredFeatures.length / 50)}
-              onClick={() =>
-                setCurrentPage((p) => Math.min(Math.ceil(filteredFeatures.length / 50), p + 1))
-              }
-              className="gis-btn px-2 py-[1px] text-[9px] font-bold"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Pinned Bottom Server Status Bar */}
-      <div className="gis-divider-h mx-1.5" />
-      <div className="px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] shrink-0">
-        <div className="flex items-center gap-1.5 text-[var(--gis-ink)] font-semibold min-w-0">
-          <Globe className="w-3.5 h-3.5 text-[#1e6a6a] dark:text-teal-400 shrink-0" />
+      {/* Bottom Sunken Status Strip */}
+      <div className="pt-[2px] flex gap-[2px] shrink-0 text-[10px]">
+        <div className="win2k-tray flex-1 px-1.5 py-[2px] flex items-center gap-1 min-w-0">
+          <Globe className="w-3 h-3 text-[#0a246a] dark:text-[#8bb4f8] shrink-0" />
           <span className="truncate">Geo Spatial Server</span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 font-bold text-[10px]">
-          <span
-            className="w-2.5 h-2.5 inline-block shrink-0"
-            style={{
-              backgroundColor: isOffline ? "var(--gis-status-warn)" : "var(--gis-status-ok)",
-            }}
-          />
+        <div className="win2k-tray px-2 py-[2px] flex items-center gap-1 shrink-0 font-bold">
           <span
             style={{
               color: isOffline ? "var(--gis-status-warn)" : "var(--gis-status-ok)",
